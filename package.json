@@ -10,13 +10,14 @@
     "prebuild": "npm run models",
     "dev": "next dev",
     "build": "next build",
+    "check:production": "node scripts/check-production.mjs",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run src/lib",
     "test:e2e": "NO_COLOR= playwright test",
     "audit": "npm audit --audit-level=high",
-    "verify": "npm run lint && npm run test && npm run typecheck && npm run build && npm run test:e2e"
+    "verify": "npm run lint && npm run test && npm run typecheck && npm run build && E2E_PRODUCTION=1 npm run test:e2e"
   },
   "dependencies": {
     "@google-cloud/speech": "^7.5.0",

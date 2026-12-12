@@ -15,6 +15,7 @@
 
 # next.js build output
 /.next
+/next-env.d.ts
 /out
 /build
 /public/models/

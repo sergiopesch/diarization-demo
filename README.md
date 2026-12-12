@@ -57,7 +57,7 @@ The first dev or production build downloads about 420 MB of upstream releases, c
 
 For **static hosting**, run `npm run build:web`. Serve the contents of `out/` at the root of a site with the WebAssembly MIME type `application/wasm` and support for a 71 MB file. Keep the `_next`, `guides` and `models` directories. For example, run `python3 -m http.server 3000 --directory out` to test locally. Opening the HTML as a file will not load the worker. This export excludes the API and provider routes.
 
-For the full comparison project, use `npm run build` and `npm start`. Run `npm run verify` with Playwright Chromium installed or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to a compatible Chromium executable. The browser tests run real models on the supplied audio and check that inference sends no recordings to a server. Recording tests use simulated input streams.
+For the full comparison project, use `npm run build` and `npm start`. Run `npm run verify` against the production build with Playwright Chromium installed or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to a compatible Chromium executable. The browser tests run real models on the supplied audio and check that inference sends no recordings to a server. Recording tests use simulated input streams.
 
 See [model selection, measurements and limitations](docs/browser-diarization.md) and [asset credits](public/model-credits.txt).
 
@@ -177,35 +177,34 @@ across all deployments. Redeploy after adding or rotating the key.
 
 ## Vercel Deployment
 
-The Vercel deployment is the hosted Next.js app only. The local WhisperX worker
-does not run on Vercel; keep that worker on Docker/VPS if you need self-hosted
-diarization. AssemblyAI live capture and direct media-link transcription work on
-Vercel with only:
+[Diarization Demo](https://diarization-demo.vercel.app) runs on Vercel as a Next.js app.
+The homepage performs inference in the browser with no API key. The optional
+provider comparison lives at `/providers`. Deploy with `npm run build` to keep
+its API routes. Use `npm run build:web` only for a standalone static export.
 
-```text
-ASSEMBLYAI_API_KEY=your_new_key
-```
+### Publish and verify
 
-This repository includes `vercel.json` so Vercel uses
-`npm ci --no-audit --no-fund --loglevel=error` and `npm run build`, and
-`.vercelignore` so Docker files, docs, local worker code, and Playwright
-artifacts are not uploaded with deployments.
+1. In Vercel, set **Settings → Environments → Production → Branch Tracking**
+   to `main`. Check that the production domain is assigned to Production and
+   automatic assignment is enabled. Use Node.js 24.x and expose Vercel's
+   system environment variables so the build can read `VERCEL_GIT_COMMIT_SHA`.
+2. Push to `main`. Vercel's Git integration handles deployment. [vercel.json](vercel.json)
+   uses `npm ci` and the production build, including the verified model downloads.
+3. Check the deployment environment and the live domain. A successful Preview
+   can leave the public URL on an older release. From a clean checkout of the
+   release commit, run `npm run check:production`. The check compares the homepage
+   commit with local `HEAD` and verifies the sample and model asset headers.
+   The **Verify production** workflow runs this check after Vercel reports a
+   successful deployment of the current `main` commit, including a Preview.
+4. If the release is still a Preview, open **Deployments**, confirm the commit,
+   and select **Promote to Production**. Check the public URL again. For a bad
+   release, restore the last known good deployment in Vercel before fixing `main`.
 
-The Vercel project setting controls the production Node.js version. The repo
-does not set `engines.node`, so Vercel will honor the dashboard setting. `.nvmrc`
-pins local and CI development to Node.js `24.14.1` to match the current Vercel
-project setting.
+### Optional provider configuration
 
-If you want the Vercel app to call your VPS worker later, add these Vercel
-environment variables too:
-
-```text
-LOCAL_TRANSCRIPTION_API_URL=https://your-domain.example/worker
-LOCAL_WORKER_API_KEY=the-same-worker-secret
-```
-
-Do not add `PYANNOTE_AUTH_TOKEN` to Vercel unless the worker code is running
-there, which this app intentionally avoids.
+Set `ASSEMBLYAI_API_KEY` for AssemblyAI. To connect the separate WhisperX worker,
+set `LOCAL_TRANSCRIPTION_API_URL` and `LOCAL_WORKER_API_KEY` on Vercel. Run the
+worker on Docker or a VPS and keep `PYANNOTE_AUTH_TOKEN` there.
 
 ## Local development
 

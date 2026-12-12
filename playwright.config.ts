@@ -3,6 +3,9 @@ import { defineConfig, devices } from "@playwright/test";
 const appPort = Number(process.env.E2E_APP_PORT ?? 3100);
 const workerPort = Number(process.env.E2E_WORKER_PORT ?? 18000);
 
+const production = process.env.E2E_PRODUCTION === "1" || !!process.env.CI;
+const reuseExistingServer = !production;
+
 export default defineConfig({
   testDir: "./tests/e2e",
   timeout: 30_000,
@@ -21,13 +24,14 @@ export default defineConfig({
     {
       command: `node tests/e2e/mock-local-worker.mjs --port ${workerPort}`,
       url: `http://127.0.0.1:${workerPort}/health`,
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer,
       timeout: 10_000,
     },
     {
-      command: `LOCAL_TRANSCRIPTION_API_URL=http://127.0.0.1:${workerPort} npm run dev -- --port ${appPort}`,
+      command: `npm run ${production ? "start" : "dev"} -- --port ${appPort}`,
+      env: { LOCAL_TRANSCRIPTION_API_URL: `http://127.0.0.1:${workerPort}` },
       url: `http://localhost:${appPort}`,
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer,
       // First startup may also download and verify the model bundles.
       timeout: 360_000,
     },

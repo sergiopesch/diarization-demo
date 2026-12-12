@@ -1,0 +1,33 @@
+name: Verify production
+
+on:
+  deployment_status:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'sergiopesch/diarization-demo' &&
+      (github.event_name == 'workflow_dispatch' || github.event.deployment_status.state == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Always run trusted code from main, including for Preview events.
+      - uses: actions/checkout@v7
+        id: checkout
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Check the production domain for the current main commit
+        if: github.event_name == 'workflow_dispatch' || github.event.deployment.sha == steps.checkout.outputs.commit
+        run: |
+          for delay in 0 10 20 40; do
+            sleep "$delay"
+            node scripts/check-production.mjs && exit 0
+          done
+          echo "::error::Check the production branch and domain assignment in Vercel."
+          exit 1

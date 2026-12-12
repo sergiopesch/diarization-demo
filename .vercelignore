@@ -3,11 +3,10 @@ docs/
 local-stt-worker/
 tests/
 out/
+next-env.d.ts
 public/models/
 
 .env*
-!.env.example
-!.env.production.example
 
 Dockerfile
 Caddyfile
