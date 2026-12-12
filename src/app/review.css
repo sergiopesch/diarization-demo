@@ -1,0 +1,215 @@
+.studio .speakers .counts {
+  gap: 7px;
+}
+.studio .merge-action,
+.studio .review-tools button,
+.studio .swap-speakers,
+.studio .review-filter-chip,
+.studio .tag-filters button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 570;
+  line-height: 1.35;
+  min-height: 33px;
+  padding: 5px 9px;
+}
+.studio .merge-action {
+  color: var(--accent);
+  border: 1px solid #d7cef9;
+  margin-left: auto;
+}
+.studio .merge-action:hover,
+.studio .swap-speakers:hover,
+.studio .review-tools button:enabled:hover,
+.studio .tag-filters button:hover {
+  background: #f1edff;
+  color: var(--accent);
+}
+.studio .merge-speakers form label {
+  display: grid;
+  gap: 6px;
+}
+.studio .merge-select {
+  display: grid;
+  position: relative;
+  align-items: center;
+}
+.studio .merge-select svg {
+  position: absolute;
+  pointer-events: none;
+  right: 12px;
+}
+.studio .merge-select svg:first-child {
+  left: 12px;
+}
+.studio .merge-select select {
+  background: white;
+  border: 1px solid #b4b7cc;
+  appearance: none;
+  border-radius: 9px;
+  padding: 11px 37px;
+  text-overflow: ellipsis;
+  font-size: 16px;
+  font-weight: 520;
+  min-width: 0;
+  width: 100%;
+}
+.studio .swap-speakers {
+  float: right;
+  margin: 6px 3px 0 0;
+  padding: 0;
+  width: 32px;
+  color: var(--accent);
+}
+.studio .merge-speakers .swap-speakers + label {
+  display: block;
+  margin-top: 15px;
+}
+.studio .swap-speakers + label .merge-select {
+  margin-top: 6px;
+}
+.studio .merge-preview {
+  display: grid;
+  gap: 5px;
+  padding: 15px;
+  border-radius: 11px;
+  background: #f6f5fd;
+  color: var(--muted);
+  font-size: 14px;
+  margin: 18px 0;
+  overflow-wrap: anywhere;
+}
+.studio .merge-preview strong {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 610;
+}
+.studio .merge-count {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 17px;
+  font-weight: 640;
+  color: var(--ink);
+  margin-bottom: 4px;
+}
+.studio .merge-count svg:not(.speaker-mark) {
+  color: var(--muted);
+  margin-inline: 4px;
+}
+.studio .review-tools,
+.studio .review-filter,
+.studio .tag-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: var(--muted);
+}
+.studio .review-tools {
+  padding-block: 7px;
+  border-bottom: 1px solid var(--line);
+}
+.studio .review-tools button {
+  color: var(--ink);
+}
+.studio .review-tools button:disabled {
+  opacity: 0.45;
+}
+.studio .review-tools .reset-edits {
+  margin-left: auto;
+  color: var(--muted);
+}
+.studio .review-filter,
+.studio .tag-filters {
+  margin: 12px 0;
+  font-size: 14px;
+}
+.studio .review-filter > .link {
+  margin-left: auto;
+}
+.studio .review-filter-chip,
+.studio .tag-filters button {
+  background: #f3f4fa;
+  color: var(--ink);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  border: 1px solid transparent;
+}
+.studio .review-filter-chip:hover,
+.studio .tag-filters button[aria-pressed="true"] {
+  background: #f2edff;
+  border-color: #ae95fb;
+  color: var(--accent);
+}
+.studio .review-filter-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studio .transcript mark {
+  background: #ffe79a;
+  color: #282014;
+  border-radius: 3px;
+}
+.studio .transcript .search-button[aria-expanded="true"] {
+  color: var(--accent);
+}
+.studio .review-tools button,
+.studio .merge-action {
+  white-space: nowrap;
+}
+@media (max-width: 445px) {
+  .studio .review-tools {
+    gap: 1px;
+  }
+  .studio .review-tools button {
+    padding: 6px;
+    min-height: 36px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .studio .merge-preview {
+    padding: 11px;
+  }
+  .studio .merge-count {
+    gap: 4px;
+    font-size: 16px;
+  }
+}
+
+/* Keep the identifying number visible on narrow tablet sidebars. */
+.studio .sheet.speakers {
+  container-type: inline-size;
+}
+@container (max-width: 315px) {
+  .studio .speakers .voice {
+    gap: 6px;
+  }
+  .studio .speakers .rename {
+    gap: 5px;
+  }
+  .studio .speakers .voice > span {
+    width: auto;
+    min-width: 32px;
+  }
+}
+@container (max-width: 245px) {
+  .studio .speakers .voice {
+    gap: 5px;
+    font-size: 14px;
+  }
+  .studio .speakers .voice-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .studio .speakers .voice time,
+  .studio .speakers .voice > span {
+    font-size: 13px;
+  }
+}

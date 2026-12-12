@@ -1,0 +1,147 @@
+.cutoff-chart {
+  grid-column: 1 / -1;
+  font-variant-numeric: tabular-nums;
+}
+.cutoff-chart .sweep-header,
+.cutoff-chart .sweep-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px 16px;
+  flex-wrap: wrap;
+}
+.cutoff-chart .sweep-readout {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 555;
+  gap: 9px;
+}
+.cutoff-chart .sweep-readout b {
+  padding: 4px 9px;
+  background: var(--soft);
+  color: var(--accent);
+  font-weight: 650;
+  border-radius: 6px;
+}
+.cutoff-chart .sweep-bars {
+  display: grid;
+  position: relative;
+  grid-template-columns: repeat(15, minmax(0, 1fr));
+  margin: 14px 0 11px;
+}
+.cutoff-chart .sweep-bars button {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  position: relative;
+  padding-top: 21px;
+  border-radius: 6px;
+}
+.cutoff-chart .sweep-bars button > span {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  width: 100%;
+  height: 67px;
+  border-bottom: 1px solid #d8daea;
+}
+.cutoff-chart .sweep-bars button i {
+  display: block;
+  position: relative;
+  background: #c7b5f8;
+  font-style: normal;
+  border-radius: 5px 5px 0 0;
+  width: 75%;
+  max-width: 48px;
+}
+.cutoff-chart .sweep-bars strong {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(100% + 3px);
+  line-height: 17px;
+  font-size: 14px;
+  font-weight: 620;
+}
+.cutoff-chart .sweep-bars em {
+  align-self: center;
+  font-weight: 480;
+  font-size: 13px;
+  font-style: normal;
+  padding-top: 5px;
+  color: var(--muted);
+}
+.cutoff-chart .sweep-bars button:is(:hover, :focus-visible) {
+  background: #f6f3ff;
+}
+.cutoff-chart .sweep-bars button:is(:hover, :focus-visible) i {
+  background: #aa92f4;
+}
+.cutoff-chart .sweep-bars button[aria-pressed="true"] i {
+  background: linear-gradient(#834afb, var(--accent));
+}
+.cutoff-chart .sweep-bars button[aria-pressed="true"] :is(em, strong) {
+  color: var(--accent);
+  font-weight: 720;
+}
+.cutoff-chart .sweep-bars button[aria-pressed="true"] em {
+  text-decoration: underline 2px;
+  text-underline-offset: 3px;
+}
+.cutoff-chart .sweep-bars > i {
+  position: absolute;
+  top: 0;
+  bottom: 23px;
+  border-left: 2px dashed var(--accent);
+  pointer-events: none;
+}
+.cutoff-chart .sweep-footer small {
+  font-size: 13px;
+}
+@media (max-width: 680px) {
+  .cutoff-chart .sweep-bars button:nth-child(even) em {
+    visibility: hidden;
+  }
+  .cutoff-chart .sweep-bars button i {
+    border-radius: 3px 3px 0 0;
+  }
+  .cutoff-chart .sweep-bars strong,
+  .cutoff-chart .sweep-bars em {
+    font-size: 12px;
+  }
+  .cutoff-chart .sweep-readout {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .cutoff-chart .sweep-readout b {
+    padding: 3px 6px;
+  }
+}
+@media (max-width: 445px) {
+  .cutoff-chart
+    .sweep-bars
+    button:not(:nth-child(1), :nth-child(4), :nth-child(7), :nth-child(11), :nth-child(15))
+    em {
+    visibility: hidden;
+  }
+  .cutoff-chart .sweep-bars button:nth-child(4) em {
+    visibility: visible;
+  }
+  .cutoff-chart .sweep-bars button:first-child em {
+    align-self: start;
+  }
+  .cutoff-chart .sweep-bars button:nth-child(15) em {
+    align-self: end;
+  }
+  .cutoff-chart .sweep-footer p {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 375px) {
+  .cutoff-chart .sweep-readout {
+    font-size: 12px;
+    letter-spacing: -0.01em;
+  }
+}

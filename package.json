@@ -4,6 +4,10 @@
   "version": "1.0.0",
   "description": "Browser-based speaker diarization demo with pluggable cloud and local backends.",
   "scripts": {
+    "models": "node scripts/prepare-models.mjs",
+    "predev": "npm run models",
+    "build:web": "npm run models && BROWSER_ONLY=1 next build",
+    "prebuild": "npm run models",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -16,7 +20,11 @@
   },
   "dependencies": {
     "@google-cloud/speech": "^7.5.0",
-    "next": "^16.2.12",
+    "fft.js": "4.0.4",
+    "geist": "1.10.0",
+    "lucide-react": "1.91.0",
+    "next": "^16.4.6",
+    "onnxruntime-web": "1.31.1",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
@@ -26,20 +34,20 @@
     "@types/react": "^18.3.28",
     "@types/react-dom": "^18.3.7",
     "autoprefixer": "^10.5.4",
+    "brace-expansion": "file:vendor/brace-expansion-compat",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.2.12",
     "postcss": "^8.5.24",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.12",
-    "brace-expansion": "file:vendor/brace-expansion-compat"
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "@babel/core": "^7.29.7",
     "@grpc/grpc-js": "^1.14.4",
     "js-yaml": "^4.3.1",
-    "protobufjs": "^7.6.5",
-    "glob": "^13.0.6",
+    "protobufjs": "^7.6.6",
+    "glob": "^14.0.9",
     "postcss": "$postcss",
     "uuid": "^14.0.0",
     "minimatch@3.1.5": {

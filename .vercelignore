@@ -2,6 +2,8 @@
 docs/
 local-stt-worker/
 tests/
+out/
+public/models/
 
 .env*
 !.env.example

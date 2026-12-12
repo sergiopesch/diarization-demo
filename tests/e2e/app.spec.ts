@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 test("renders the minimal live diarization surface", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/providers");
 
   await expect(page.getByRole("heading", { name: "Live diarization" })).toBeVisible();
   await expect(page.getByLabel("Backend")).toHaveValue("assemblyai");
@@ -16,7 +16,7 @@ test("renders the minimal live diarization surface", async ({ page }) => {
 });
 
 test("uploads WebM audio and renders a diarized transcript", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/providers");
   await selectBackend(page, "whisperx");
 
   const fileChooserPromise = page.waitForEvent("filechooser");
@@ -35,7 +35,7 @@ test("uploads WebM audio and renders a diarized transcript", async ({ page }) =>
 });
 
 test("renames detected speakers in the transcript", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/providers");
   await selectBackend(page, "whisperx");
 
   const fileChooserPromise = page.waitForEvent("filechooser");
@@ -59,7 +59,7 @@ test("renames detected speakers in the transcript", async ({ page }) => {
 test("rejects unsupported upload formats before calling the API", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/providers");
   await selectBackend(page, "whisperx");
 
   const fileChooserPromise = page.waitForEvent("filechooser");
@@ -77,7 +77,7 @@ test("rejects unsupported upload formats before calling the API", async ({
 
 test("captures microphone audio in live chunks", async ({ page }) => {
   await installMockMediaCapture(page);
-  await page.goto("/");
+  await page.goto("/providers");
   await selectBackend(page, "whisperx");
 
   await page.getByRole("button", { name: "Mic" }).click();
@@ -92,7 +92,7 @@ test("captures microphone audio in live chunks", async ({ page }) => {
 
 test("captures shared system audio in live chunks", async ({ page }) => {
   await installMockMediaCapture(page);
-  await page.goto("/");
+  await page.goto("/providers");
   await selectBackend(page, "whisperx");
 
   await page.getByRole("button", { name: "System" }).click();
@@ -115,7 +115,7 @@ test("streams live AssemblyAI diarization with speaker labels", async ({
       body: JSON.stringify({ token: "mock-assembly-token" }),
     });
   });
-  await page.goto("/");
+  await page.goto("/providers");
 
   await expect(page.getByLabel("Model")).toHaveValue("u3-rt-pro");
   await installMockAssemblyAIStreaming(page);
@@ -168,7 +168,7 @@ test("transcribes a public media link with AssemblyAI diarization", async ({
       });
     }
   );
-  await page.goto("/");
+  await page.goto("/providers");
 
   await page.getByLabel("Media URL").fill("https://example.com/interview.mp4");
   await page.getByRole("button", { name: "Link" }).click();
@@ -189,7 +189,7 @@ test("uses live system audio for YouTube links", async ({ page }) => {
       body: JSON.stringify({ token: "mock-assembly-token" }),
     });
   });
-  await page.goto("/");
+  await page.goto("/providers");
   await installMockAssemblyAIStreaming(page);
 
   await page.getByLabel("Media URL").fill("https://youtu.be/mockInterview");

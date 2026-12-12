@@ -1,19 +1,84 @@
 # Diarization Demo
 
+Test **who spoke when** in your browser. The homepage runs pyannote segmentation, WeSpeaker voice matching and optional English transcription on your device. No account, GPU, API key or inference server is needed. Your recordings and voice embeddings stay in the tab.
+
+![Diarization Demo showing three speaker timelines and a test mix for Before sunrise](docs/assets/diarization-demo.png)
+
+## Try it in a minute
+
+1. Choose **Before sunrise** for three distinct voices, **Wrong address** for interruptions, or **Moon café** for a four-person roundtable. The initial sample shows a reviewed script and reference timings.
+2. Choose **Under the hood** or the layers icon beside any turn. Try **Compare voices** to play the points on the voice map. The first visit opens a saved prediction from a real Accurate run, so you can explore before downloading the models.
+3. Click **Run analysis**. Keep **Auto-detect** and uncheck **Include English transcript** to test speaker labeling alone. Choose **Start analysis** for the selected mode, or **Compare both modes** to run Fast and then Accurate on the same audio.
+4. Switch between the reference and predictions under **Run history**. Select **Run details** for elapsed time per stage, processing speed and speaker errors. The download icon saves a comparison report as JSON. Repeat after models have loaded for a fairer timing comparison.
+
+**Fast** reuses more voice comparisons across overlapping windows. **Accurate** checks more individual observations. Both process the entire clip. The modes can make the same mistakes, especially on brief replies and simultaneous speech. A lower diarization error rate (DER) is better. It measures missed, extra and misattributed speaker time, including overlap. It does not measure spelling or word accuracy. The synthetic examples were used in development. See the [measurements and limitations](docs/browser-diarization.md) for results on harder recordings.
+
+## Try the Experiment lab
+
+Open the flask beside **Run analysis**. The lab opens automatically on the first sample.
+
+- **Stress test**. Try 12 dB of signal-to-noise ratio, 300 ms of overlap and room echo on **Before sunrise**. Click A and B to hear the handoffs. **Analyze test mix** runs Accurate on the changed recording and scores it against the adjusted reference. Select **Original** to recover the original runs and edits.
+- **Tune groups**. Choose a bar to preview one of 15 automatic similarity cutoffs, or try a fixed count. The worker reuses the detected speech, voice comparisons and existing word timings. **Keep as new run** saves a separate prediction. The sample guides work before the first model download. For your own audio, run multi-speaker analysis first.
+- **Compare**. Pick an error type and play a highlighted interval in context. Compare two model runs to measure disagreement, or compare with a reference for an error rate. On **Before sunrise**, our Accurate run still found three speakers when we added all three effects, yet its error rate rose from 1.08% to 8.79%. The [experiment guide](docs/interactive-guide.md#experiment-lab) explains why speaker count alone can be misleading.
+
+## Follow a decision
+
+- In **Moon café**, choose **Compare the opening line**. Play the opening and the question at 17.3 seconds. Step through **Group passages** to inspect the measured similarity and cutoff. Switch to **Assign labels** to follow the returning voice’s votes.
+- In **Wrong address**, choose **Inspect the interruption**. Scrub from 6.60 to 7.00 seconds and compare the two rows. Try 7.03 seconds to see where the saved prediction disagrees with the reference. Run again with **1** speaker to see how this setting affects overlap.
+- Click a waveform band, turn or voice point. The selection follows playback across the four steps. Use **Earlier match** and **Return to passage** to compare a returning voice. The [interactive guide and verification notes](docs/interactive-guide.md) explain the evidence, sample generation and test coverage.
+
+## Try your own recording
+
+- Choose **Paste a link**. A direct link needs a browser-readable audio or video response up to 100 MiB. Confirm the host and click **Import media**. The recording is fetched directly from the site. Use **Open and share tab audio** for YouTube and other player pages. Return to the demo, share the playing tab with audio enabled, check the level meter, then stop to review. Playback takes real time. Site permissions, protected players and browser support can limit access.
+- Drop a file or choose **Upload audio or video**. Preview videos, choose up to 10 minutes and confirm. Larger local files and recordings over 10 minutes need readable duration metadata and real-time excerpt capture. Browser codecs vary. A short local audio file opens analysis options directly. **Record** also supports a microphone or tab. Watch the input level and mark moments to revisit after recording.
+- Use a modern browser with WebAssembly SIMD and Web Audio. Recording needs HTTPS or localhost. Only use media you have permission to process. The arrow beside an imported recording saves the loaded audio. Selected excerpts are WAV files.
+- If you know the speaker count, set a target of 1–8. One speaker skips voice matching. For non-English recordings, turn off **Include English transcript**.
+- To test against reference annotations, choose **Score against RTTM** after analysis. Supply one recording and channel with up to eight reference speakers. The file stays in the browser. The app uses these timings for scoring only.
+- On first use the browser fetches about 48 MB from this site for speaker labeling, or 21 MB with one speaker. English transcription adds about 70 MB. Subsequent runs can reuse browser-cached assets.
+
+## Review and export
+
+Click a turn or scrub the waveform to replay an exchange. Stacked colored bands mark overlapping speech. Zoom and pan to inspect short passages, then loop the selection. **S** plays only intervals for a speaker and **M** mutes their intervals. Both controls act on the whole mix, including interruptions. Use Space to toggle playback and the left and right arrow keys to move five seconds when focus is outside a control.
+
+Filter with a speaker’s colored shape to download just their turns as a WAV file. The clips use the original mix, so simultaneous voices remain audible. Search for words, speaker names or tags. The tag icon applies a name and comma-separated tags to every turn by that speaker in the selected run. The pencils let you rename people or correct turn labels, boundaries and text. **Merge speakers** previews a label change and preserves the combined tags. Use Ctrl/⌘ + Z to undo and add Shift to redo. **Reset edits** restores the selected result. Scores always use the original predictions.
+
+**Export** saves all turns, including edits, as TXT, JSON, CSV, RTTM, WebVTT or SubRip. JSON includes tags. For a trimmed file, the player, editor and exports use the original source times. Supply matching source times for an RTTM reference. Tab captures start from zero because the player clock is unavailable. Sample runs survive switching between samples in the same tab. Export local results before changing audio or closing the tab.
+
+## Run the web app
+
+Use Node 24, npm, curl and tar with bzip2 support. From the checkout:
+
+```sh
+npm ci
+npm run dev
+```
+
+The first dev or production build downloads about 420 MB of upstream releases, checks SHA-256 hashes, and stages just the needed files in ignored `public/models/v1/`. Run `npm run models` separately to prepare these in advance. The installer reuses files whose hashes still match. GitHub Releases access is needed on the build machine for a cold build. No network calls to Hugging Face are needed by end users.
+
+For **static hosting**, run `npm run build:web`. Serve the contents of `out/` at the root of a site with the WebAssembly MIME type `application/wasm` and support for a 71 MB file. Keep the `_next`, `guides` and `models` directories. For example, run `python3 -m http.server 3000 --directory out` to test locally. Opening the HTML as a file will not load the worker. This export excludes the API and provider routes.
+
+For the full comparison project, use `npm run build` and `npm start`. Run `npm run verify` with Playwright Chromium installed or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to a compatible Chromium executable. The browser tests run real models on the supplied audio and check that inference sends no recordings to a server. Recording tests use simulated input streams.
+
+See [model selection, measurements and limitations](docs/browser-diarization.md) and [asset credits](public/model-credits.txt).
+
+## Optional server provider comparison
+
+The original server-backed demo lives at `/providers` in the full Next.js build. The rest of this document describes that separate workflow. Its audio is sent to the chosen backend.
+
 ![Diarization Demo live speaker diarization interface](docs/assets/readme-hero.png)
 
 A Next.js application that captures live audio, uploads short WebM audio, sends it to `/api/transcribe`, and renders a diarized transcript with per-speaker styling.
 
-The app now supports two execution modes behind the same UI:
+The comparison demo supports multiple execution modes behind the same UI:
 
 - `assemblyai`: hosted live streaming diarization over WebSocket
 - `google`: Google Cloud Speech-to-Text as a cloud baseline
 - `whisperx`: local ASR, alignment, and diarization routed through a Python worker
 - `parakeet-pyannote`, `nemo`: scaffolded for future local worker implementations
 
-## Recommended setup
+## Local worker setup for the provider comparison
 
-For this project, the best practical local baseline is:
+To compare a Python worker with the browser pipeline, use this setup.
 
 - Next.js stays as the browser and orchestration layer
 - a separate Python worker handles local ASR and diarization
@@ -22,7 +87,7 @@ For this project, the best practical local baseline is:
 
 That architecture is the lowest-friction way to test different local models without trying to embed Python ML stacks inside a Next.js route.
 
-## Current provider status
+## Server provider status
 
 - `google`: implemented in the Node route
 - `assemblyai`: implemented for live `System` and `Mic` capture through temporary streaming tokens
@@ -30,12 +95,10 @@ That architecture is the lowest-friction way to test different local models with
 - `parakeet-pyannote`: present in shared provider types and worker routing, disabled in the UI until implemented
 - `nemo`: present in shared provider types and worker routing, disabled in the UI until implemented
 
-## Current repo status
-
-Today this repo is in the transition state between a single Google-only demo and a proper backend comparison harness:
+## Provider comparison features
 
 - the frontend can select implemented providers and models
-- the browser defaults to `assemblyai`, which is the deployment-safe Vercel mode
+- the comparison page defaults to `assemblyai` for live capture on Vercel
 - chunked providers share the same live mic, live system/tab audio, and WebM upload transcription path
 - AssemblyAI live capture streams audio continuously instead of using 6-second chunks
 - detected speakers can be renamed in the transcript view
@@ -50,7 +113,7 @@ Today this repo is in the transition state between a single Google-only demo and
 ## Project structure
 
 ```text
-src/app/page.tsx                  Browser UI for live capture, upload, and backend selection
+src/app/providers/provider-demo.tsx  Provider UI for live capture, upload, and backend selection
 src/app/api/transcribe/route.ts   Provider-dispatching Node route
 src/lib/transcription.ts          Shared request validation and types
 src/lib/google-transcription.ts   Google Cloud transcription adapter
@@ -61,7 +124,7 @@ docker-compose.prod.yml           Production Compose stack for a Docker VPS
 Caddyfile                         Optional HTTPS proxy for the production stack
 ```
 
-## Requirements
+## Provider requirements
 
 - Node.js 24.x for Vercel/GitHub builds; Node.js 20.9+ also satisfies Next.js 16 locally
 - npm
@@ -191,7 +254,7 @@ pip install -r requirements.txt
 uvicorn app:app --reload
 ```
 
-Then open `http://localhost:3000`, choose a backend and model, and start `System`, `Mic`, or `Upload`.
+Then open `http://localhost:3000/providers`, choose a backend and model, and start `System`, `Mic`, or `Upload`.
 
 For system audio, the browser opens a screen-sharing picker. Select the tab,
 window, or screen that is playing the interview and enable audio sharing in the
@@ -313,7 +376,7 @@ Recorded evals live in `docs/evals/`.
 - `docs/evals/real-worker-tiny-en-2026-04-28.md`: real Docker worker build and
   `tiny.en` warmup against the persisted model cache.
 
-## Known constraints
+## Provider comparison constraints
 
 - Google and local live transcription are chunked, not true token streaming
 - Google and local live chunks are captured about every six seconds, then transcribed by the selected backend
@@ -321,13 +384,12 @@ Recorded evals live in `docs/evals/`.
 - AssemblyAI live capture streams continuously and does not use the chunked path
 - browser system-audio capture requires the user to explicitly share a tab/window/screen with audio
 - the browser still handles short synchronous WebM clips for upload
-- upload is intentionally limited to WebM audio because the current Google adapter is configured for WebM Opus
-- the local worker is where heavy models belong
+- the provider upload path uses WebM audio because the Google adapter is configured for WebM Opus
 - the UI disables local providers whose worker paths are still pending
 - `parakeet-pyannote` and `nemo` are scaffolded but not yet implemented in `local-stt-worker/app.py`
 - overlapping speech remains hard for all current local stacks
 
-## Next steps for deeper model testing
+## Further provider testing
 
 If you want to expand this repo beyond the current baseline, the next useful additions are:
 

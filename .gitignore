@@ -17,6 +17,7 @@
 /.next
 /out
 /build
+/public/models/
 
 # local environment files
 .env*

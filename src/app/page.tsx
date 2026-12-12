@@ -1,1031 +1,613 @@
 "use client";
 
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CircleHelp, FileAudio2, Upload, X } from "lucide-react";
+import type { AnalysisEvent, AnalysisRequest } from "@/lib/browser/analysis.worker";
+import { decode, monoWav } from "@/lib/browser/audio";
+import type { ChallengeSettings } from "@/lib/browser/challenge";
+import { examples, type Example, type Mode, type Run } from "@/lib/browser/demo";
+import type { Evidence } from "@/lib/browser/evidence";
+import { passageAt, savedPrediction } from "@/lib/browser/passages";
+import type { MatchingCache } from "@/lib/browser/regroup";
+import { reviewEdit } from "@/lib/browser/review";
+import { addPrediction, appendRun, createSession, type Session } from "@/lib/browser/session";
+import { RATE } from "@/lib/browser/turns";
+import { type Settings, defaults, Help, Options, Progress } from "./analysis-panel";
+import { RecordingMarkers } from "./capture-monitor";
+import { ExperimentLab, type LabTab } from "./experiment-lab";
+import { Explorer } from "./explorer";
+import { MediaLink } from "./media-link";
+import { MediaReview, type MediaSource } from "./media-review";
+import { Player, type Clip } from "./player";
+import { Recorder } from "./recorder";
+import { Results } from "./results";
+import type { TestMix } from "./stress-test";
+import { usePlayback } from "./use-playback";
+import "./studio.css";
 
-import { getYouTubeEmbedUrl, isYouTubeUrl } from "@/lib/media-url";
-import {
-  MAX_AUDIO_CONTENT_LENGTH,
-  type TranscriptWord,
-  type TranscriptionProvider,
-} from "@/lib/transcription";
+export default function Studio() {
+  const [clip, setClip] = useState<Clip | null>(null);
+  const [session, setSession] = useState<Session>(() => createSession());
+  const [message, setMessage] = useState("");
+  const inspector = useRef<HTMLDivElement>(null);
+  const focusOnOpen = useRef(false);
+  const labFocus = useRef(false);
+  const labPanel = useRef<HTMLElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [step, setStep] = useState(0);
+  const [stressDraft, setStressDraft] = useState<ChallengeSettings>();
+  const [lab, setLab] = useState<LabTab | null>(null);
+  // Keep comparison data out of serializable results and release it with each session.
+  const [matching] = useState(() => new WeakMap<Evidence, MatchingCache>());
+  const [source, setSource] = useState<(MediaSource & { markers?: number[] }) | null>(null);
+  const [markers, setMarkers] = useState<number[]>([]);
+  const [recording, setRecording] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [dragging, setDragging] = useState(false);
+  const [job, setJob] = useState<{ stage: string; progress: number }>();
+  const [settings, setSettings] = useState(defaults);
+  const input = useRef<HTMLInputElement>(null);
+  const help = useRef<HTMLDialogElement>(null);
+  const options = useRef<HTMLDialogElement>(null);
+  const worker = useRef<Worker | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const saved = useRef(new Map<string, Session>());
+  const busy = loading || recording || Boolean(job) || !!source;
+  const current = session.runs[session.selected];
+  const duration = (clip?.samples.length ?? 0) / RATE;
+  const {
+    audio,
+    time,
+    focus,
+    setFocus,
+    selected,
+    display,
+    playerControls,
+    seek,
+    seekPaused,
+    play,
+    jump,
+    playMarker,
+    resetPlayback,
+    clearPassage,
+  } = usePlayback(current, duration, busy, setMessage);
 
-type ProviderOption = {
-  value: TranscriptionProvider;
-  label: string;
-  summary: string;
-  status: "available" | "coming-soon";
-  models: Array<{ value: string; label: string }>;
-};
-
-type CaptureMode = "idle" | "mic" | "system";
-
-type ResultMeta = {
-  provider: string;
-  model: string;
-  source: string;
-};
-
-type EmbeddedVideo = {
-  sourceUrl: string;
-  embedUrl: string;
-};
-
-type SpeakerNames = Record<number, string>;
-
-type TranscriptionResponse = {
-  transcriptionData?: TranscriptWord[];
-  provider?: string;
-  model?: string;
-  error?: string;
-};
-
-type AssemblyAITranscriptResponse = {
-  id?: string;
-  status?: string;
-  provider?: string;
-  model?: string;
-  transcriptionData?: TranscriptWord[];
-  error?: string;
-};
-
-type AssemblyAITokenResponse = {
-  token?: string;
-  error?: string;
-};
-
-type AssemblyAIMessage = {
-  type?: string;
-  transcript?: string;
-  speaker_label?: string;
-  end_of_turn?: boolean;
-  error?: string;
-};
-
-const LIVE_CHUNK_MS = 6_000;
-const ASSEMBLYAI_SAMPLE_RATE = 16_000;
-const LINK_POLL_INTERVAL_MS = 3_000;
-const LIVE_SOCKET_CONNECT_TIMEOUT_MS = 10_000;
-const AUDIO_SIZE_ERROR = "Use a shorter audio file.";
-const AUDIO_FORMAT_ERROR = "Upload WebM audio.";
-
-const PROVIDER_OPTIONS: ProviderOption[] = [
-  {
-    value: "assemblyai",
-    label: "AssemblyAI",
-    summary: "Live",
-    status: "available",
-    models: [
-      { value: "u3-rt-pro", label: "Universal-3 Pro" },
-      { value: "universal-streaming-english", label: "Universal EN" },
-      { value: "whisper-rt", label: "Whisper RT" },
-    ],
-  },
-  {
-    value: "google",
-    label: "Google Speech",
-    summary: "Cloud",
-    status: "available",
-    models: [{ value: "google-speech-default", label: "Default" }],
-  },
-  {
-    value: "whisperx",
-    label: "WhisperX",
-    summary: "Local",
-    status: "available",
-    models: [{ value: "tiny.en", label: "tiny.en" }],
-  },
-  {
-    value: "parakeet-pyannote",
-    label: "Parakeet",
-    summary: "Pending",
-    status: "coming-soon",
-    models: [
-      { value: "nvidia/parakeet-unified-en-0.6b", label: "unified 0.6B" },
-      { value: "nvidia/parakeet-tdt-0.6b-v2", label: "TDT 0.6B v2" },
-    ],
-  },
-  {
-    value: "nemo",
-    label: "NeMo",
-    summary: "Pending",
-    status: "coming-soon",
-    models: [
-      { value: "sortformer", label: "Sortformer" },
-      { value: "msdd+titanet", label: "MSDD + TitaNet" },
-    ],
-  },
-];
-
-const getProviderConfig = (provider: TranscriptionProvider): ProviderOption =>
-  PROVIDER_OPTIONS.find((option) => option.value === provider) ??
-  PROVIDER_OPTIONS[0];
-
-const speakerTone = (speaker: number): string => {
-  switch (speaker) {
-    case 1:
-      return "var(--speaker-one)";
-    case 2:
-      return "var(--speaker-two)";
-    default:
-      return "var(--speaker-other)";
-  }
-};
-
-const defaultSpeakerLabel = (speaker: number): string =>
-  speaker > 0 ? `S${speaker}` : "Unknown";
-
-const getSpeakerLabel = (speaker: number, speakerNames: SpeakerNames): string => {
-  const name = speakerNames[speaker]?.trim();
-  return name || defaultSpeakerLabel(speaker);
-};
-
-const getSpeakerIds = (words: TranscriptWord[]): number[] =>
-  Array.from(new Set(words.map((item) => item.speaker))).sort((a, b) => a - b);
-
-const groupSpeakerTurns = (words: TranscriptWord[]) => {
-  const turns: Array<{ speaker: number; words: TranscriptWord[] }> = [];
-
-  words.forEach((word) => {
-    const previous = turns.at(-1);
-
-    if (previous && previous.speaker === word.speaker) {
-      previous.words.push(word);
-      return;
-    }
-
-    turns.push({ speaker: word.speaker, words: [word] });
-  });
-
-  return turns;
-};
-
-const speakerNumberFromAssemblyLabel = (label: string | undefined): number => {
-  if (!label || label === "UNKNOWN") {
-    return 0;
-  }
-
-  const firstLetter = label.trim().toUpperCase().charCodeAt(0);
-  return firstLetter >= 65 && firstLetter <= 90 ? firstLetter - 64 : 0;
-};
-
-const wordsFromTurn = (
-  transcript: string,
-  speakerLabel?: string
-): TranscriptWord[] => {
-  const speaker = speakerNumberFromAssemblyLabel(speakerLabel);
-
-  return transcript
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => ({ word, speaker }));
-};
-
-export default function Home() {
-  const [provider, setProvider] = useState<TranscriptionProvider>("assemblyai");
-  const [model, setModel] = useState(
-    getProviderConfig("assemblyai").models[0].value
-  );
-  const [captureMode, setCaptureMode] = useState<CaptureMode>("idle");
-  const [processingCount, setProcessingCount] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [transcription, setTranscription] = useState<TranscriptWord[]>([]);
-  const [partialTurn, setPartialTurn] = useState<TranscriptWord[]>([]);
-  const [speakerNames, setSpeakerNames] = useState<SpeakerNames>({});
-  const [resultMeta, setResultMeta] = useState<ResultMeta | null>(null);
-  const [embeddedVideo, setEmbeddedVideo] = useState<EmbeddedVideo | null>(null);
-  const [mediaUrl, setMediaUrl] = useState("");
-  const [linkStatus, setLinkStatus] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const assemblyWebSocketRef = useRef<WebSocket | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const audioProcessorRef = useRef<ScriptProcessorNode | null>(null);
-  const audioSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
-  const audioOutputRef = useRef<GainNode | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const submitQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const linkPollingCancelledRef = useRef(false);
-  const chunkIndexRef = useRef(0);
-
-  const processing = processingCount > 0;
-  const live = captureMode !== "idle";
-  const selectedProvider = getProviderConfig(provider);
-  const displayedTranscription = useMemo(
-    () => [...transcription, ...partialTurn],
-    [partialTurn, transcription]
-  );
-  const activeSpeakerIds = useMemo(
-    () => getSpeakerIds(displayedTranscription),
-    [displayedTranscription]
-  );
-  const speakerTurns = useMemo(
-    () => groupSpeakerTurns(displayedTranscription),
-    [displayedTranscription]
+  const loadClip = useCallback(
+    async (sample: Example, first = false) => {
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      setLoading(true);
+      setMessage("");
+      audio.current?.pause();
+      try {
+        const response = await fetch("/" + sample.id + ".mp3", { signal: controller.signal });
+        if (!response.ok)
+          throw Error("Couldn’t load the sample. Try again or choose your own audio.");
+        const blob = await response.blob();
+        const samples = await decode(blob);
+        if (controller.signal.aborted) return;
+        setMarkers([]);
+        setLab(first ? "stress" : null);
+        setStressDraft(undefined);
+        setClip({
+          samples,
+          url: URL.createObjectURL(blob),
+          sample,
+          title: sample.title,
+          format: blob.type.split(";")[0],
+        });
+        setSession(saved.current.get(sample.id) ?? createSession(sample.turns));
+        resetPlayback();
+        setExpanded(false);
+        setSettings((previous) => ({ ...previous, speakers: 0 }));
+      } catch (error) {
+        if (!controller.signal.aborted)
+          setMessage(error instanceof Error ? error.message : "Unable to load audio.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    },
+    [audio, resetPlayback]
   );
 
   useEffect(() => {
+    void loadClip(examples[0], true);
     return () => {
-      linkPollingCancelledRef.current = true;
-      closeAssemblyAIConnection();
-      stopStream();
+      request.current?.abort();
+      worker.current?.terminate();
     };
-  }, []);
+  }, [loadClip]);
+
+  useEffect(
+    () => () => {
+      if (clip) URL.revokeObjectURL(clip.url);
+    },
+    [clip]
+  );
+  useEffect(() => {
+    if (clip?.sample) saved.current.set(clip.sample.id, session);
+  }, [clip, session]);
+
+  function cancel() {
+    worker.current?.terminate();
+    worker.current = null;
+    setJob(undefined);
+  }
+
+  function analyze(compare: boolean, mix?: TestMix) {
+    if (!clip || busy || worker.current) return;
+    const samples = mix?.samples ?? clip.samples;
+    const config: Settings = mix ? { mode: "accurate", speakers: 0, transcript: false } : settings;
+    const modes: Mode[] = compare ? ["fast", "accurate"] : [config.mode];
+    options.current?.close();
+    audio.current?.pause();
+    setMessage("");
+    const errors: string[] = [];
+    function fail() {
+      cancel();
+      setMessage(
+        "Couldn’t start local analysis. Check your connection and use a current browser with WebAssembly support."
+      );
+    }
+    function startRun(index: number) {
+      const mode = modes[index];
+      const start = performance.now();
+      const prefix = compare ? (index === 0 ? "Fast (1/2) · " : "Accurate (2/2) · ") : "";
+      function report(stage: string, progress: number) {
+        setJob({
+          stage: prefix + stage,
+          progress: Math.floor((100 * index + progress) / modes.length),
+        });
+      }
+      report("Starting analysis", 0);
+      try {
+        const instance = new Worker(new URL("../lib/browser/analysis.worker.ts", import.meta.url), {
+          type: "module",
+        });
+        worker.current = instance;
+        instance.onerror = instance.onmessageerror = () => {
+          if (instance === worker.current) fail();
+        };
+        instance.onmessage = ({ data }: MessageEvent<AnalysisEvent>) => {
+          if (instance !== worker.current) return;
+          if ("progress" in data) {
+            report(data.stage, data.progress);
+            return;
+          }
+          instance.terminate();
+          worker.current = null;
+          if ("error" in data) {
+            setJob(undefined);
+            setMessage(prefix + data.error);
+            return;
+          }
+          const analysis = {
+            ...config,
+            mode,
+            elapsedMs: performance.now() - start,
+            timings: data.timings,
+          };
+          if (data.cache) matching.set(data.evidence, data.cache);
+          if (mix) {
+            setClip({
+              samples,
+              url: URL.createObjectURL(monoWav(samples)),
+              title: "Test mix · " + mix.sample.title,
+              format: "audio/wav",
+              mix: { sample: mix.sample, original: mix.original, settings: mix.settings },
+            });
+          }
+          setSession((previous) =>
+            addPrediction(mix ? createSession(mix.turns) : previous, data, { analysis })
+          );
+          const detected = new Set(data.turns.map((t) => t.speaker)).size;
+          if (data.warning) errors.push(prefix + data.warning);
+          if (config.speakers && detected !== config.speakers)
+            errors.push(
+              prefix +
+                "Detected " +
+                detected +
+                " speaker labels. There wasn’t enough separate speech for " +
+                config.speakers +
+                "."
+            );
+          resetPlayback();
+          setExpanded(!mix);
+          if (mix) labFocus.current = true;
+          setLab(mix ? "compare" : null);
+          setStep(0);
+          if (index + 1 < modes.length) startRun(index + 1);
+          else {
+            setMessage(errors.join(" "));
+            setJob(undefined);
+          }
+        };
+        const copy = samples.slice();
+        instance.postMessage({ samples: copy, ...config, mode } satisfies AnalysisRequest, [
+          copy.buffer,
+        ]);
+      } catch {
+        fail();
+      }
+    }
+    startRun(0);
+  }
+
+  const select = useCallback(
+    (selected: number) => {
+      clearPassage();
+      setSession((previous) => ({ ...previous, selected }));
+    },
+    [clearPassage]
+  );
+  function edit(run: Run, action?: "undo" | "redo") {
+    setSession((previous) => ({
+      ...previous,
+      runs: previous.runs.map((item) =>
+        item.id === run.id ? reviewEdit(item, run, action) : item
+      ),
+    }));
+  }
+  const explore = useCallback(
+    async (next: number, at?: number, forLab?: LabTab) => {
+      if (!clip || !current || busy) return;
+      const { sample } = clip;
+      let target = current;
+      if ((sample || clip.mix) && !current.evidence) {
+        target = [...session.runs].reverse().find((r) => !!r.evidence) ?? current;
+        if (sample && !target.evidence) {
+          request.current?.abort();
+          const controller = new AbortController();
+          request.current = controller;
+          setLoading(true);
+          audio.current?.pause();
+          try {
+            target = await savedPrediction(sample.id, controller.signal);
+            if (controller.signal.aborted) return;
+            setSession((previous) => appendRun(previous, target));
+          } catch {
+            if (!controller.signal.aborted)
+              setMessage(
+                "Couldn’t load the saved prediction. Choose Run analysis to create one here."
+              );
+            return;
+          } finally {
+            if (!controller.signal.aborted) setLoading(false);
+          }
+        } else select(session.runs.indexOf(target));
+      }
+      if (at !== undefined || target !== current) {
+        audio.current?.pause();
+        const position = at ?? audio.current?.currentTime ?? 0;
+        const turn = target.original[passageAt(target.original, position)];
+        seek(at ?? (turn && position < turn.start ? turn.start : position));
+      }
+      setLab(forLab ?? null);
+      setStep(next);
+      setExpanded(!forLab);
+    },
+    [audio, busy, current, clip, seek, select, session]
+  );
+
+  // Loading a saved prediction can span several paints. Move focus only
+  // after React has committed the newly selected, visible step.
+  useEffect(() => {
+    if (!focusOnOpen.current || busy) return;
+    focusOnOpen.current = false;
+    const tab = inspector.current?.querySelector<HTMLButtonElement>(
+      ".hood-tabs [aria-pressed=true]"
+    );
+    if (!tab) return;
+    tab.focus({ preventScroll: true });
+    inspector.current?.scrollIntoView({ block: "start" });
+  }, [busy, current, expanded, focus, step]);
 
   useEffect(() => {
-    const nextModel = getProviderConfig(provider).models[0]?.value;
-
-    if (nextModel) {
-      setModel(nextModel);
+    if (!labFocus.current || busy) return;
+    labFocus.current = false;
+    const panel = labPanel.current;
+    panel
+      ?.querySelector<HTMLButtonElement>(".lab-tabs [aria-pressed=true]")
+      ?.focus({ preventScroll: true });
+    if (
+      panel &&
+      (panel.getBoundingClientRect().top < 0 ||
+        panel.getBoundingClientRect().bottom > window.innerHeight)
+    ) {
+      panel.scrollIntoView({ block: "start" });
     }
-  }, [provider]);
-
-  const stopStream = () => {
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-  };
-
-  const selectProvider = (value: string) => {
-    setProvider(value as TranscriptionProvider);
-  };
-
-  const resetResult = (options: { preserveVideo?: boolean } = {}) => {
-    setError(null);
-    setTranscription([]);
-    setPartialTurn([]);
-    setSpeakerNames({});
-    setResultMeta(null);
-    setLinkStatus(null);
-    if (!options.preserveVideo) {
-      setEmbeddedVideo(null);
+  }, [lab, busy, current]);
+  const explain = useCallback(
+    async (index: number) => {
+      if (!current) return;
+      focusOnOpen.current = true;
+      const original = current.order?.[index] ?? index;
+      const passage = current.original[original];
+      const at = (passage.start + passage.end) / 2;
+      await explore(expanded && current.evidence ? step : 0, at);
+      if (current.evidence) setFocus({ index: original, start: passage.start, end: passage.end });
+    },
+    [current, expanded, step, explore, setFocus]
+  );
+  function accept(file?: File) {
+    if (file && !busy) {
+      audio.current?.pause();
+      setMessage("");
+      setSource({ file, title: file.name });
     }
-    chunkIndexRef.current = 0;
-  };
-
-  const updateSpeakerName = (speaker: number, name: string) => {
-    setSpeakerNames((current) => ({
-      ...current,
-      [speaker]: name,
-    }));
-  };
-
-  const blobToBase64 = (blob: Blob): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64String = (reader.result as string).split(",")[1];
-        resolve(base64String ?? "");
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-  };
-
-  const getAssemblyAIToken = async (): Promise<string> => {
-    const response = await fetch("/api/assemblyai/token", {
-      method: "POST",
-      cache: "no-store",
-    });
-    const data = (await response.json()) as AssemblyAITokenResponse;
-
-    if (!response.ok || !data.token) {
-      throw new Error(data.error || "AssemblyAI token request failed");
+  }
+  function record(on: boolean) {
+    if (on) {
+      audio.current?.pause();
+      setMessage("");
     }
-
-    return data.token;
-  };
-
-  const submitMediaUrl = async () => {
-    const audioUrl = mediaUrl.trim();
-
-    if (isYouTubeUrl(audioUrl)) {
-      await startYouTubeLiveCapture(audioUrl);
-      return;
-    }
-
-    try {
-      resetResult();
-      linkPollingCancelledRef.current = false;
-      setProcessingCount((count) => count + 1);
-      setLinkStatus("Submitting");
-
-      const submitResponse = await fetch("/api/assemblyai/transcripts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ audioUrl, model }),
-      });
-      const submitted = (await submitResponse.json()) as AssemblyAITranscriptResponse;
-
-      if (!submitResponse.ok || !submitted.id) {
-        throw new Error(submitted.error || "Link transcription failed");
-      }
-
-      setResultMeta({
-        provider: "assemblyai",
-        model: submitted.model ?? "universal-3-pro",
-        source: audioUrl,
-      });
-
-      while (!linkPollingCancelledRef.current) {
-        setLinkStatus("Transcribing");
-        await wait(LINK_POLL_INTERVAL_MS);
-
-        const statusResponse = await fetch(
-          `/api/assemblyai/transcripts/${submitted.id}?model=${encodeURIComponent(
-            submitted.model ?? model
-          )}`,
-          { cache: "no-store" }
-        );
-        const status = (await statusResponse.json()) as AssemblyAITranscriptResponse;
-
-        if (!statusResponse.ok) {
-          throw new Error(status.error || "Link transcription failed");
-        }
-
-        if (status.status === "error") {
-          throw new Error(status.error || "AssemblyAI could not transcribe the link");
-        }
-
-        if (status.status === "completed") {
-          setTranscription(status.transcriptionData ?? []);
-          setResultMeta({
-            provider: status.provider ?? "assemblyai",
-            model: status.model ?? submitted.model ?? "universal-3-pro",
-            source: audioUrl,
-          });
-          setLinkStatus(null);
-          return;
-        }
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Link transcription failed");
-      setLinkStatus(null);
-    } finally {
-      setProcessingCount((count) => Math.max(0, count - 1));
-    }
-  };
-
-  const handleAssemblyAIMessage = (
-    event: MessageEvent<string>,
-    source: string,
-    activeModel: string = model
-  ) => {
-    let data: AssemblyAIMessage;
-
-    try {
-      data = JSON.parse(event.data) as AssemblyAIMessage;
-    } catch {
-      return;
-    }
-
-    if (data.type === "Turn" && data.transcript) {
-      const words = wordsFromTurn(data.transcript, data.speaker_label);
-
-      if (data.end_of_turn) {
-        setTranscription((current) => [...current, ...words]);
-        setPartialTurn([]);
-      } else {
-        setPartialTurn(words);
-      }
-
-      setResultMeta({
-        provider: "assemblyai",
-        model: activeModel,
-        source,
-      });
-    }
-
-    if (data.type === "Error" || data.error) {
-      setError(data.error || "AssemblyAI streaming failed");
-    }
-  };
-
-  const closeAssemblyAIConnection = () => {
-    const socket = assemblyWebSocketRef.current;
-
-    if (socket?.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: "Terminate" }));
-      socket.close();
-    } else if (socket?.readyState === WebSocket.CONNECTING) {
-      socket.close();
-    }
-
-    audioProcessorRef.current?.disconnect();
-    audioSourceRef.current?.disconnect();
-    audioOutputRef.current?.disconnect();
-    void audioContextRef.current?.close();
-    assemblyWebSocketRef.current = null;
-    audioContextRef.current = null;
-    audioProcessorRef.current = null;
-    audioSourceRef.current = null;
-    audioOutputRef.current = null;
-  };
-
-  const startAssemblyAIStreaming = async (
-    mode: Exclude<CaptureMode, "idle">,
-    options: {
-      modelOverride?: string;
-      preserveVideo?: boolean;
-      source?: string;
-    } = {}
-  ) => {
-    try {
-      resetResult({ preserveVideo: options.preserveVideo });
-      const streamModel = options.modelOverride ?? model;
-      const AudioContextConstructor = getAudioContextConstructor();
-
-      if (typeof WebSocket === "undefined" || !AudioContextConstructor) {
-        throw new Error("Live streaming is not supported.");
-      }
-
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error("Audio capture is not supported.");
-      }
-
-      const token = await getAssemblyAIToken();
-      const stream =
-        mode === "system"
-          ? await getSystemAudioStream()
-          : await navigator.mediaDevices.getUserMedia({ audio: true });
-      const endpoint = new URL("wss://streaming.assemblyai.com/v3/ws");
-      endpoint.searchParams.set("token", token);
-      endpoint.searchParams.set("sample_rate", String(ASSEMBLYAI_SAMPLE_RATE));
-      endpoint.searchParams.set("encoding", "pcm_s16le");
-      endpoint.searchParams.set("speech_model", streamModel);
-      endpoint.searchParams.set("speaker_labels", "true");
-      endpoint.searchParams.set("max_speakers", "2");
-
-      const socket = await connectAssemblyAISocket(endpoint);
-      assemblyWebSocketRef.current = socket;
-      streamRef.current = stream;
-      stream.getAudioTracks().forEach((track) => {
-        track.onended = () => stopLiveCapture();
-      });
-
-      socket.onmessage = (event) =>
-        handleAssemblyAIMessage(
-          event,
-          options.source ?? (mode === "system" ? "system live" : "mic live"),
-          streamModel
-        );
-      socket.onerror = () => {
-        setError("AssemblyAI streaming failed");
-        stopLiveCapture();
-      };
-      socket.onclose = () => {
-        closeAssemblyAIConnection();
-        stopStream();
-        setCaptureMode("idle");
-      };
-
-      const audioContext = new AudioContextConstructor();
-      const source = audioContext.createMediaStreamSource(stream);
-      const processor = audioContext.createScriptProcessor(4096, 1, 1);
-      const mutedOutput = audioContext.createGain();
-      mutedOutput.gain.value = 0;
-
-      processor.onaudioprocess = (event) => {
-        if (socket.readyState !== WebSocket.OPEN) {
-          return;
-        }
-
-        const input = event.inputBuffer.getChannelData(0);
-        const audio = downsampleToPCM16(
-          input,
-          audioContext.sampleRate,
-          ASSEMBLYAI_SAMPLE_RATE
-        );
-
-        if (audio.byteLength > 0) {
-          socket.send(audio);
-        }
-      };
-
-      source.connect(processor);
-      processor.connect(mutedOutput);
-      mutedOutput.connect(audioContext.destination);
-      audioContextRef.current = audioContext;
-      audioSourceRef.current = source;
-      audioProcessorRef.current = processor;
-      audioOutputRef.current = mutedOutput;
-      setCaptureMode(mode);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "AssemblyAI unavailable.");
-      setCaptureMode("idle");
-      closeAssemblyAIConnection();
-      stopStream();
-    }
-  };
-
-  const startYouTubeLiveCapture = async (url: string) => {
-    const embedUrl = getYouTubeEmbedUrl(url);
-
-    if (!embedUrl) {
-      setError("Enter a valid YouTube video link.");
-      return;
-    }
-
-    const assemblyModel = getProviderConfig("assemblyai").models[0].value;
-    setProvider("assemblyai");
-    setModel(assemblyModel);
-    setEmbeddedVideo({ sourceUrl: url, embedUrl });
-    await startAssemblyAIStreaming("system", {
-      modelOverride: assemblyModel,
-      preserveVideo: true,
-      source: url,
-    });
-  };
-
-  const submitAudio = async (
-    blob: Blob,
-    source: string,
-    mode: "replace" | "append"
-  ) => {
-    if (provider === "assemblyai") {
-      throw new Error("Use live capture with AssemblyAI.");
-    }
-
-    if (Math.ceil(blob.size / 3) * 4 > MAX_AUDIO_CONTENT_LENGTH) {
-      throw new Error(AUDIO_SIZE_ERROR);
-    }
-
-    setProcessingCount((count) => count + 1);
-
-    try {
-      const base64Audio = await blobToBase64(blob);
-      const response = await fetch("/api/transcribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          audioContent: base64Audio,
-          provider,
-          model,
-          languageCode: "en-US",
-          speakerCount: 2,
-        }),
-      });
-      const data = (await response.json()) as TranscriptionResponse;
-
-      if (!response.ok) {
-        throw new Error(data.error || "Transcription failed");
-      }
-
-      const words = data.transcriptionData ?? [];
-      setTranscription((current) =>
-        mode === "append" ? [...current, ...words] : words
-      );
-      setResultMeta({
-        provider: data.provider ?? provider,
-        model: data.model ?? model,
-        source,
-      });
-    } finally {
-      setProcessingCount((count) => Math.max(0, count - 1));
-    }
-  };
-
-  const enqueueLiveChunk = (blob: Blob, source: string) => {
-    if (blob.size === 0) {
-      return;
-    }
-
-    const chunkNumber = ++chunkIndexRef.current;
-
-    submitQueueRef.current = submitQueueRef.current
-      .catch(() => undefined)
-      .then(() => submitAudio(blob, `${source} ${chunkNumber}`, "append"))
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : "Live transcription failed");
-      });
-  };
-
-  const getSystemAudioStream = async (): Promise<MediaStream> => {
-    if (!navigator.mediaDevices?.getDisplayMedia) {
-      throw new Error("System audio capture is not supported.");
-    }
-
-    const displayStream = await navigator.mediaDevices.getDisplayMedia({
-      audio: true,
-      video: true,
-    });
-    const audioTracks = displayStream.getAudioTracks();
-
-    if (audioTracks.length === 0) {
-      displayStream.getTracks().forEach((track) => track.stop());
-      throw new Error("Share a tab or screen with audio enabled.");
-    }
-
-    displayStream.getVideoTracks().forEach((track) => track.stop());
-    return new MediaStream(audioTracks);
-  };
-
-  const startLiveCapture = async (mode: Exclude<CaptureMode, "idle">) => {
-    if (provider === "assemblyai") {
-      await startAssemblyAIStreaming(mode);
-      return;
-    }
-
-    try {
-      resetResult();
-
-      if (typeof MediaRecorder === "undefined") {
-        throw new Error("Recording is not supported.");
-      }
-
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error("Audio capture is not supported.");
-      }
-
-      const stream =
-        mode === "system"
-          ? await getSystemAudioStream()
-          : await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      stream.getAudioTracks().forEach((track) => {
-        track.onended = () => stopLiveCapture();
-      });
-
-      const mimeType = MediaRecorder.isTypeSupported("audio/webm; codecs=opus")
-        ? "audio/webm; codecs=opus"
-        : "audio/webm";
-      const mediaRecorder = new MediaRecorder(stream, { mimeType });
-      mediaRecorderRef.current = mediaRecorder;
-
-      mediaRecorder.ondataavailable = (event) => {
-        enqueueLiveChunk(new Blob([event.data], { type: mimeType }), mode);
-      };
-      mediaRecorder.onerror = () => {
-        setError("Capture failed.");
-        stopLiveCapture();
-      };
-      mediaRecorder.onstop = () => {
-        stopStream();
-        setCaptureMode("idle");
-      };
-
-      mediaRecorder.start(LIVE_CHUNK_MS);
-      setCaptureMode(mode);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Capture unavailable.");
-      setCaptureMode("idle");
-      stopStream();
-    }
-  };
-
-  const stopLiveCapture = () => {
-    if (assemblyWebSocketRef.current || audioContextRef.current) {
-      closeAssemblyAIConnection();
-      stopStream();
-      setCaptureMode("idle");
-      return;
-    }
-
-    if (mediaRecorderRef.current?.state === "recording") {
-      mediaRecorderRef.current.stop();
-    } else {
-      stopStream();
-      setCaptureMode("idle");
-    }
-
-    mediaRecorderRef.current = null;
-  };
-
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-
-    if (!file) {
-      return;
-    }
-
-    try {
-      resetResult();
-
-      if (file.size === 0) {
-        throw new Error("File is empty.");
-      }
-
-      if (!isSupportedUpload(file)) {
-        throw new Error(AUDIO_FORMAT_ERROR);
-      }
-
-      await submitAudio(file, file.name, "replace");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed");
-    }
-  };
-
-  const handleLinkSubmit = () => {
-    void submitMediaUrl();
-  };
-
-  const statusLabel = live
-    ? captureMode === "system"
-      ? "System live"
-      : "Mic live"
-    : linkStatus
-      ? linkStatus
-      : processing
-      ? "Processing"
-      : "Ready";
-
+    setRecording(on);
+  }
   return (
-    <main className="min-h-screen px-5 py-5 text-[var(--app-text)] sm:px-8 sm:py-8">
-      <div className="mx-auto grid w-full max-w-6xl gap-5 lg:grid-cols-[0.85fr_1.15fr]">
-        <section className="border border-[var(--app-border)] bg-black">
-          <div className="border-b border-[var(--app-border)] px-5 py-6 sm:px-6">
-            <p className="font-[family-name:var(--font-geist-mono)] text-[10px] uppercase tracking-[0.34em] text-[var(--app-faint)]">
-              Diarization Demo
-            </p>
-            <h1 className="mt-4 text-4xl font-medium leading-none text-white sm:text-5xl">
-              Live diarization
-            </h1>
-            <ol className="mt-5 grid gap-2 text-sm leading-6 text-[var(--app-muted)]">
-              <li>1. Paste an interview link.</li>
-              <li>2. Or use System/Mic audio.</li>
-              <li>3. Watch speaker turns appear.</li>
-            </ol>
+    <main
+      className="studio"
+      onDragOver={(event) => {
+        event.preventDefault();
+        if (!busy && event.dataTransfer.types.includes("Files")) setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (
+          !(event.relatedTarget instanceof Node) ||
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          setDragging(false);
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragging(false);
+        accept(event.dataTransfer.files[0]);
+      }}
+    >
+      {dragging && (
+        <div className="drop-hint">
+          <Upload />
+          Drop an audio or video file here
+        </div>
+      )}
+      <header>
+        <div className="wrap top">
+          <div className="brand">
+            <i aria-hidden>
+              <b />
+              <b />
+              <b />
+              <b />
+              <b />
+            </i>
+            Diarization Demo
           </div>
-
-          <div className="grid gap-4 px-5 py-5 sm:px-6">
-            <div className="flex items-center justify-between border-b border-[var(--app-border)] pb-4">
-              <span className="font-[family-name:var(--font-geist-mono)] text-xs uppercase tracking-[0.24em] text-[var(--app-muted)]">
-                {statusLabel}
-              </span>
-              <span
-                className={`h-2.5 w-2.5 rounded-full ${
-                  live ? "animate-pulse bg-white" : "bg-[var(--app-faint)]"
-                }`}
-              />
-            </div>
-
-            <label className="grid gap-2">
-              <span className="font-[family-name:var(--font-geist-mono)] text-[10px] uppercase tracking-[0.3em] text-[var(--app-faint)]">
-                Backend
-              </span>
-              <select
-                value={provider}
-                onChange={(event) => selectProvider(event.target.value)}
-                disabled={live || processing}
-                className="border border-[var(--app-border)] bg-[var(--app-panel)] px-3 py-3 text-sm text-white outline-none transition focus:border-[var(--app-border-strong)] disabled:cursor-not-allowed disabled:text-[var(--app-faint)]"
-              >
-                {PROVIDER_OPTIONS.map((option) => (
-                  <option
-                    key={option.value}
-                    value={option.value}
-                    disabled={option.status !== "available"}
-                  >
-                    {option.label}
-                    {option.status === "coming-soon" ? " (soon)" : ""}
-                  </option>
-                ))}
-              </select>
-              <span className="text-xs text-[var(--app-muted)]">
-                {selectedProvider.summary}
-              </span>
-            </label>
-
-            <label className="grid gap-2">
-              <span className="font-[family-name:var(--font-geist-mono)] text-[10px] uppercase tracking-[0.3em] text-[var(--app-faint)]">
-                Model
-              </span>
-              <select
-                value={model}
-                onChange={(event) => setModel(event.target.value)}
-                disabled={live || processing}
-                className="border border-[var(--app-border)] bg-[var(--app-panel)] px-3 py-3 text-sm text-white outline-none transition focus:border-[var(--app-border-strong)] disabled:cursor-not-allowed disabled:text-[var(--app-faint)]"
-              >
-                {selectedProvider.models.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <div className="grid gap-3 sm:grid-cols-3">
-              <button
-                onClick={() =>
-                  live ? stopLiveCapture() : startLiveCapture("system")
+          <div className="privacy">On-device</div>
+          <button
+            className="help"
+            aria-label="How it works"
+            onClick={() => help.current?.showModal()}
+          >
+            <CircleHelp size={19} />
+            <span>How it works</span>
+          </button>
+        </div>
+      </header>
+      <div className="wrap content">
+        <div className="intro">
+          <div>
+            <h1>Speaker diarization</h1>
+            <p>See who spoke when, right in your browser.</p>
+          </div>
+          <div className="import-tools">
+            <div className="sources">
+              <Recorder
+                disabled={busy}
+                onClip={(file, title, markers) =>
+                  setSource({ file, title, recorded: true, markers })
                 }
-                disabled={!live && processing}
-                className="border border-[var(--app-border-strong)] bg-white px-4 py-3 font-[family-name:var(--font-geist-mono)] text-xs uppercase tracking-[0.2em] text-black transition hover:bg-[#d8d8d8] disabled:cursor-not-allowed disabled:border-[var(--app-border)] disabled:bg-[var(--app-panel-strong)] disabled:text-[var(--app-faint)]"
-              >
-                {live ? "Stop" : "System"}
-              </button>
-
+                onError={setMessage}
+                onRecord={record}
+              />
+              <MediaLink
+                disabled={busy}
+                onRecord={record}
+                onUpload={() => input.current?.click()}
+                onImport={(file, title, recorded, initialTime) => {
+                  audio.current?.pause();
+                  setMessage("");
+                  setSource({ file, title, recorded, review: true, initialTime });
+                }}
+              />
               <button
-                onClick={() => startLiveCapture("mic")}
-                disabled={live || processing}
-                className="border border-[var(--app-border)] bg-[var(--app-panel)] px-4 py-3 font-[family-name:var(--font-geist-mono)] text-xs uppercase tracking-[0.2em] text-white transition hover:border-[var(--app-border-strong)] disabled:cursor-not-allowed disabled:text-[var(--app-faint)]"
+                className="action primary"
+                disabled={busy}
+                onClick={() => input.current?.click()}
               >
-                Mic
-              </button>
-
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={live || processing || provider === "assemblyai"}
-                className="border border-[var(--app-border)] bg-[var(--app-panel)] px-4 py-3 font-[family-name:var(--font-geist-mono)] text-xs uppercase tracking-[0.2em] text-white transition hover:border-[var(--app-border-strong)] disabled:cursor-not-allowed disabled:text-[var(--app-faint)]"
-              >
-                Upload
+                <Upload size={20} />
+                Upload audio or video
               </button>
               <input
-                ref={fileInputRef}
+                hidden
                 type="file"
-                accept="audio/webm,.webm"
-                className="hidden"
-                onChange={handleFileChange}
+                aria-label="Audio file"
+                ref={input}
+                accept="audio/*,video/*,.webm,.mp4,.mov,.m4v,.mkv,.mp3,.wav,.m4a,.ogg,.flac"
+                onChange={(e) => {
+                  accept(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
               />
             </div>
-
-            <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-              <input
-                aria-label="Media URL"
-                value={mediaUrl}
-                onChange={(event) => setMediaUrl(event.target.value)}
-                disabled={live || processing}
-                placeholder="YouTube or media URL"
-                className="min-w-0 border border-[var(--app-border)] bg-[var(--app-panel)] px-3 py-3 text-sm text-white outline-none transition placeholder:text-[var(--app-faint)] focus:border-[var(--app-border-strong)] disabled:cursor-not-allowed disabled:text-[var(--app-faint)]"
-              />
-              <button
-                onClick={handleLinkSubmit}
-                disabled={live || processing || !mediaUrl.trim()}
-                className="border border-[var(--app-border)] bg-[var(--app-panel)] px-4 py-3 font-[family-name:var(--font-geist-mono)] text-xs uppercase tracking-[0.2em] text-white transition hover:border-[var(--app-border-strong)] disabled:cursor-not-allowed disabled:text-[var(--app-faint)]"
-              >
-                Link
-              </button>
-            </div>
-
-            {embeddedVideo && (
-              <div className="overflow-hidden border border-[var(--app-border)] bg-black">
-                <iframe
-                  title="YouTube video player"
-                  src={embeddedVideo.embedUrl}
-                  className="aspect-video w-full"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowFullScreen
+            <small>Up to 10 min · 100 MiB per link · Select excerpts from longer files</small>
+          </div>
+        </div>
+        {source && (
+          <MediaReview
+            source={source}
+            onCancel={() => setSource(null)}
+            onError={(message) => {
+              setSource(null);
+              setMessage(message);
+            }}
+            onReady={({ file, title, samples, offset }) => {
+              setSource(null);
+              setMarkers((source.markers ?? []).filter((t) => t < samples.length / RATE));
+              setLab(null);
+              setStressDraft(undefined);
+              resetPlayback();
+              setExpanded(false);
+              setClip({
+                samples,
+                url: URL.createObjectURL(file),
+                title,
+                format: file.type.split(";")[0],
+                offset,
+              });
+              setSettings((previous) => ({ ...previous, speakers: 0 }));
+              setSession(createSession());
+              options.current?.showModal();
+            }}
+          />
+        )}
+        {message && (
+          <div role="alert" className="alert">
+            {message}
+            <button aria-label="Dismiss" onClick={() => setMessage("")}>
+              <X size={19} />
+            </button>
+          </div>
+        )}
+        <div id="recording-monitor" />
+        <div hidden={recording}>
+          <Player
+            key={clip?.url}
+            clip={clip}
+            {...playerControls}
+            turns={current?.turns ?? []}
+            runId={current?.id}
+            names={current?.names}
+            laboratory={!!lab}
+            onLab={
+              current && clip
+                ? () => {
+                    if (lab) setLab(null);
+                    else {
+                      setExpanded(false);
+                      setLab(clip.sample ? "stress" : clip.mix ? "compare" : "tune");
+                      labFocus.current = true;
+                    }
+                  }
+                : undefined
+            }
+            busy={busy}
+            onAnalyze={() => {
+              labPanel.current?.querySelector("audio")?.pause();
+              options.current?.showModal();
+            }}
+            choose={(example) => void loadClip(example)}
+          />
+        </div>
+        {!busy && <RecordingMarkers markers={markers} jump={playMarker} />}
+        {job ? (
+          <Progress {...job} cancel={cancel} />
+        ) : loading ? (
+          <p role="status" className="empty">
+            Decoding audio…
+          </p>
+        ) : (
+          !recording &&
+          !current &&
+          clip && (
+            <p className="empty">
+              <FileAudio2 />
+              Select Run analysis to find speakers in this recording.
+            </p>
+          )
+        )}
+        <div hidden={busy}>
+          {current && clip && (
+            <>
+              {lab && !busy && (
+                <ExperimentLab
+                  panel={labPanel}
+                  draft={stressDraft}
+                  updateDraft={setStressDraft}
+                  key={clip.url}
+                  tab={!current.evidence ? "stress" : lab}
+                  change={(tab) => {
+                    if (tab === (current.evidence ? lab : "stress")) return;
+                    labFocus.current = true;
+                    if (tab === "stress") setLab(tab);
+                    else void explore(0, undefined, tab);
+                  }}
+                  clip={clip}
+                  run={current}
+                  runs={session.runs}
+                  select={select}
+                  reference={session.reference}
+                  main={audio}
+                  time={time}
+                  play={play}
+                  seek={seekPaused}
+                  analyze={(mix) => analyze(false, mix)}
+                  configure={() => options.current?.showModal()}
+                  cache={current.evidence ? matching.get(current.evidence) : undefined}
+                  keep={(result, tuning, cache) => {
+                    matching.set(result.evidence, cache);
+                    seek(time);
+                    setSession((previous) => addPrediction(previous, result, { tuning }));
+                    labFocus.current = true;
+                    setLab("compare");
+                  }}
+                />
+              )}
+              <div className="inspection" ref={inspector}>
+                <Explorer
+                  key={clip.url}
+                  clip={clip}
+                  run={current}
+                  runs={session.runs}
+                  index={selected}
+                  time={time}
+                  play={play}
+                  seek={seekPaused}
+                  select={select}
+                  edit={edit}
+                  step={step}
+                  expanded={expanded}
+                  collapse={() => setExpanded(false)}
+                  explore={explore}
                 />
               </div>
-            )}
-
-            {error && (
-              <div className="border border-[var(--app-border-strong)] bg-[var(--app-panel)] px-4 py-4 text-sm text-white">
-                {error}
-              </div>
-            )}
-          </div>
-        </section>
-
-        <section className="border border-[var(--app-border)] bg-black">
-          <div className="flex flex-col gap-3 border-b border-[var(--app-border)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <h2 className="text-2xl font-medium text-white">Transcript</h2>
-
-            <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--app-muted)]">
-              {(activeSpeakerIds.length > 0 ? activeSpeakerIds : [1, 2]).map(
-                (speaker) => (
-                  <span key={speaker} className="flex items-center gap-2">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: speakerTone(speaker) }}
-                    />
-                    {getSpeakerLabel(speaker, speakerNames)}
-                  </span>
-                )
-              )}
-            </div>
-          </div>
-
-          <div className="min-h-[28rem] bg-[linear-gradient(rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[size:24px_24px] px-5 py-6 sm:px-6">
-            {displayedTranscription.length > 0 ? (
-              <div className="space-y-5">
-                <div className="flex flex-wrap gap-3 text-xs uppercase tracking-[0.2em] text-[var(--app-muted)]">
-                  <span>{resultMeta?.provider ?? provider}</span>
-                  <span>{resultMeta?.model ?? model}</span>
-                  <span>{resultMeta?.source}</span>
-                  <span>{displayedTranscription.length} words</span>
-                </div>
-
-                <div className="grid gap-3 border border-[var(--app-border)] bg-black/30 p-3 sm:grid-cols-2">
-                  {activeSpeakerIds.map((speaker) => (
-                    <label key={speaker} className="grid gap-2">
-                      <span className="font-[family-name:var(--font-geist-mono)] text-[10px] uppercase tracking-[0.24em] text-[var(--app-faint)]">
-                        {defaultSpeakerLabel(speaker)}
-                      </span>
-                      <input
-                        aria-label={`Name for ${defaultSpeakerLabel(speaker)}`}
-                        value={speakerNames[speaker] ?? ""}
-                        onChange={(event) =>
-                          updateSpeakerName(speaker, event.target.value)
-                        }
-                        placeholder="Name"
-                        className="min-w-0 border border-[var(--app-border)] bg-[var(--app-panel)] px-3 py-2 text-sm text-white outline-none transition placeholder:text-[var(--app-faint)] focus:border-[var(--app-border-strong)]"
-                      />
-                    </label>
-                  ))}
-                </div>
-
-                <div className="grid gap-4">
-                  {speakerTurns.map((turn, turnIndex) => (
-                    <div
-                      key={`${turn.speaker}-${turnIndex}`}
-                      className="grid gap-2 border-l px-3"
-                      style={{ borderColor: speakerTone(turn.speaker) }}
-                    >
-                      <div
-                        className="font-[family-name:var(--font-geist-mono)] text-[10px] uppercase tracking-[0.24em]"
-                        style={{ color: speakerTone(turn.speaker) }}
-                      >
-                        {getSpeakerLabel(turn.speaker, speakerNames)}
-                      </div>
-                      <div className="flex flex-wrap gap-x-2 gap-y-2 font-[family-name:var(--font-geist-mono)] text-sm leading-8 sm:text-[15px]">
-                        {turn.words.map((item, wordIndex) => (
-                          <span
-                            key={`${turnIndex}-${wordIndex}`}
-                            style={{ color: speakerTone(item.speaker) }}
-                          >
-                            {item.word}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="flex min-h-[23rem] items-center justify-center border border-dashed border-[var(--app-border)] bg-[var(--app-panel)] px-5 text-sm text-[var(--app-muted)]">
-                {live ? "Listening..." : "No transcript"}
-              </div>
-            )}
-          </div>
-        </section>
+              <Results
+                key={clip.url + "-" + current.id}
+                run={current}
+                runs={session.runs}
+                testSettings={clip.mix?.settings}
+                reference={session.reference}
+                duration={duration}
+                samples={clip.samples}
+                offset={clip.offset ?? 0}
+                selected={display}
+                jump={jump}
+                explain={explain}
+                select={select}
+                setReference={(reference) => setSession((previous) => ({ ...previous, reference }))}
+                edit={edit}
+              />
+            </>
+          )}
+        </div>
       </div>
+      <Options
+        dialog={options}
+        title={clip?.title}
+        settings={settings}
+        onChange={setSettings}
+        onStart={analyze}
+      />
+      <Help dialog={help} />
     </main>
   );
-}
-
-function isSupportedUpload(file: File): boolean {
-  return file.type === "audio/webm" || file.name.toLowerCase().endsWith(".webm");
-}
-
-function downsampleToPCM16(
-  input: Float32Array,
-  inputSampleRate: number,
-  outputSampleRate: number
-): ArrayBuffer {
-  const sampleRateRatio = inputSampleRate / outputSampleRate;
-  const outputLength = Math.floor(input.length / sampleRateRatio);
-  const output = new Int16Array(outputLength);
-
-  for (let i = 0; i < outputLength; i += 1) {
-    const sample = input[Math.floor(i * sampleRateRatio)] ?? 0;
-    const clamped = Math.max(-1, Math.min(1, sample));
-    output[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
-  }
-
-  return output.buffer;
-}
-
-function getAudioContextConstructor(): typeof AudioContext | null {
-  type WindowWithWebkitAudioContext = Window &
-    typeof globalThis & {
-      webkitAudioContext?: typeof AudioContext;
-    };
-
-  return (
-    window.AudioContext ??
-    (window as WindowWithWebkitAudioContext).webkitAudioContext ??
-    null
-  );
-}
-
-function connectAssemblyAISocket(endpoint: URL): Promise<WebSocket> {
-  const socket = new WebSocket(endpoint);
-  socket.binaryType = "arraybuffer";
-
-  return new Promise((resolve, reject) => {
-    const timeoutId = window.setTimeout(() => {
-      cleanup();
-      socket.close();
-      reject(new Error("AssemblyAI connection timed out"));
-    }, LIVE_SOCKET_CONNECT_TIMEOUT_MS);
-
-    const cleanup = () => {
-      window.clearTimeout(timeoutId);
-      socket.onopen = null;
-      socket.onerror = null;
-    };
-
-    socket.onopen = () => {
-      cleanup();
-      resolve(socket);
-    };
-    socket.onerror = () => {
-      cleanup();
-      reject(new Error("AssemblyAI connection failed"));
-    };
-  });
-}
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }

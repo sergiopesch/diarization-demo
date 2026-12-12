@@ -1,0 +1,438 @@
+.studio .player {
+  background: linear-gradient(128deg, #13172f, #111529 64%, #151832);
+}
+.player .lab-toggle,
+.track-switch,
+.lane-name,
+.track-tools,
+.zoom-controls,
+.timeline-pan,
+.listening-note {
+  display: flex;
+  align-items: center;
+}
+.player .lab-toggle {
+  margin-left: auto;
+  padding: 0 15px;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 610;
+  height: 42px;
+  white-space: nowrap;
+  border-radius: 9px;
+  border: 1px solid #9698b2;
+}
+.player .lab-toggle:is(:hover, [aria-expanded="true"]) {
+  color: #5422dc;
+  background: #f8f6ff;
+  border-color: #bdadff;
+}
+.studio .lab-toggle + .run {
+  margin-left: 0;
+}
+.multitrack {
+  --rail: 187px;
+  --lane: 42px;
+  margin-top: 17px;
+  margin-right: 4px;
+  font-size: 14px;
+}
+.multitrack[data-tracks="false"] {
+  --rail: 0px;
+}
+.overview-row,
+.speaker-lane {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  align-items: center;
+}
+.overview {
+  position: relative;
+  grid-column: 2;
+  min-width: 0;
+}
+.track-switch {
+  height: 35px;
+  justify-self: start;
+  font-size: 14px;
+  gap: 8px;
+  color: #dddff1;
+  font-weight: 580;
+  border-radius: 7px;
+  background: #ffffff09;
+  padding: 0 9px;
+  align-self: start;
+  margin-top: 10px;
+}
+.track-switch:hover,
+.track-tools button:not(:disabled):hover,
+.lane-name button:hover {
+  background: #ffffff26;
+}
+.multitrack[data-tracks="false"] .track-switch {
+  grid-column: 1/-1;
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+.studio .overview .timeline {
+  margin: 0 0 12px;
+}
+.signal {
+  width: 100%;
+  height: 59px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.signal i {
+  width: 0.34%;
+  border-radius: 4px;
+  min-width: 1px;
+}
+.studio .overview .bands {
+  margin-top: 9px;
+}
+.studio .overview .ruler {
+  margin: 0;
+  height: 34px;
+}
+.studio .overview .ruler span {
+  font-size: 12px;
+  padding-top: 8px;
+}
+.studio .overview .playhead {
+  height: calc(100% + 13px);
+}
+.multitrack[data-tracks="false"] .overview .playhead {
+  height: 100%;
+}
+.separate-tracks {
+  max-height: calc(var(--lane) * 5);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #787f9f transparent;
+  margin-bottom: 12px;
+}
+.lane-name {
+  gap: 6px;
+  padding: 0 9px 0 6px;
+  height: calc(var(--lane) - 3px);
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 555;
+  color: #f1f2ff;
+  border-radius: 6px;
+  margin-right: 7px;
+  background: #ffffff0b;
+}
+.lane-name > span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lane-name button,
+.track-tools button {
+  border: 1px solid #a7aaca70;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 25px;
+  font-size: 12px;
+  font-weight: 620;
+}
+.lane-name button[aria-pressed="true"],
+.track-tools button[aria-pressed="true"] {
+  background: #e4dbff;
+  color: #4520ac;
+  border-color: #c5b8f5;
+}
+.track-line {
+  height: var(--lane);
+  position: relative;
+  background-image: linear-gradient(to right, #ffffff16 1px, transparent 1px);
+  background-color: #fff1;
+  border-bottom: 1px solid #14172a;
+}
+.track-line:before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: #ffffff42;
+}
+.track-line button {
+  position: absolute;
+  inset-block: 2px;
+  border-radius: 6px;
+  min-width: 2px;
+  transition: opacity 0.1s;
+}
+.track-line button[data-muted="true"] {
+  opacity: 0.35;
+}
+.track-line button:is(:hover, [aria-current="true"]) {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.track-line svg {
+  height: 82%;
+  width: 100%;
+  padding-inline: 1%;
+}
+.lane-cursor {
+  width: 2px;
+  background: white;
+  position: absolute;
+  inset-block: 0 -1px;
+  pointer-events: none;
+  z-index: 2;
+}
+.track-tools {
+  gap: 15px;
+}
+.zoom-controls {
+  gap: 6px;
+}
+.track-tools button {
+  height: 30px;
+  width: 31px;
+  border-color: #aaafca;
+}
+.track-tools button.repeat-turn {
+  width: 38px;
+  margin-left: -7px;
+}
+.track-tools .zoom-fit {
+  border: none;
+  width: auto;
+  color: #d5c8ff;
+}
+.timeline-pan,
+.listening-note {
+  gap: 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: #d4d8f1;
+}
+.timeline-pan input {
+  width: 100%;
+  height: 5px;
+  accent-color: #b78bff;
+  cursor: grab;
+}
+.listening-note {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.listening-note button {
+  font-weight: 620;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+@media (max-width: 1220px) {
+  .player .lab-toggle {
+    padding: 0 11px;
+  }
+  .player .lab-toggle span {
+    display: none;
+  }
+}
+@media (max-width: 960px) {
+  .multitrack {
+    --rail: 166px;
+  }
+  .lane-name {
+    padding-right: 6px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .lane-name button {
+    min-width: 21px;
+  }
+  .track-tools {
+    gap: 10px;
+  }
+  .studio .player .clock {
+    font-size: 14px;
+  }
+  .track-tools button.repeat-turn {
+    width: 31px;
+    margin-left: 0;
+  }
+}
+@media (max-width: 760px) {
+  .player .lab-toggle {
+    height: 36px;
+    font-size: 13px;
+    padding: 0 9px;
+  }
+  .player .lab-toggle svg {
+    width: 18px;
+  }
+  .studio .player-heading:has(.lab-toggle) .local-source {
+    max-width: calc(100% - 185px);
+  }
+  .multitrack {
+    --lane: 36px;
+    --rail: 157px;
+    margin: 13px 2px 0 0;
+  }
+  .lane-name {
+    padding: 0 4px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .lane-name svg {
+    width: 12px;
+  }
+  .lane-name button {
+    min-width: 20px;
+    font-size: 11px;
+  }
+  .track-switch {
+    padding: 0 5px;
+    font-size: 12px;
+    gap: 6px;
+  }
+  .signal {
+    height: 48px;
+  }
+  .signal i:nth-child(even) {
+    display: none;
+  }
+  .signal i {
+    width: 0.67%;
+  }
+  .studio .track-tools {
+    gap: 7px;
+  }
+  .studio .player .track-tools button {
+    width: 27px;
+    height: 27px;
+  }
+  .studio .player .clock {
+    font-size: 13px;
+  }
+}
+@media (max-width: 620px) {
+  .studio .player .transport {
+    grid-template-columns: 1fr auto;
+    gap: 4px 8px;
+    height: auto;
+    padding-block: 8px;
+  }
+  .studio .player .track-tools {
+    grid-column: 1/-1;
+    margin-bottom: 2px;
+  }
+  .studio .player .clock {
+    margin-right: auto;
+    white-space: nowrap;
+    max-width: none;
+    width: auto;
+  }
+  .studio .player .controls {
+    justify-self: start;
+    gap: 9px;
+  }
+  .studio .player .volume {
+    gap: 10px;
+  }
+  .studio .player .volume input {
+    display: block;
+    width: 54px;
+  }
+  .studio .player .track-tools button {
+    width: 33px;
+    height: 30px;
+  }
+  .multitrack {
+    --rail: 92px;
+    --lane: 38px;
+  }
+  .lane-name {
+    margin-right: 5px;
+  }
+  .lane-name > span {
+    font-size: 0;
+  }
+  .lane-name > span:after {
+    content: attr(data-short);
+    font-size: 12px;
+  }
+  .track-switch svg:first-child {
+    display: none;
+  }
+  .studio .player-heading:has(.lab-toggle) .local-source {
+    max-width: none;
+    flex-basis: 100%;
+    width: 100%;
+    gap: 6px;
+  }
+  .player-heading:has(.local-source) .lab-toggle {
+    margin-left: 0;
+  }
+  .player-heading:has(.local-source) .lab-toggle span {
+    display: inline;
+  }
+  .studio .player-heading:has(.local-source) .run {
+    margin-left: auto;
+  }
+  .studio .overview .ruler span {
+    font-size: 10px;
+  }
+}
+@media (max-width: 390px) {
+  .studio .player .sample-heading {
+    font-size: 14px;
+  }
+  .studio .player .run {
+    font-size: 12px;
+    gap: 4px;
+    padding: 0 7px;
+  }
+  .studio .player .volume input {
+    display: none;
+  }
+  .player .lab-toggle {
+    padding: 0 6px;
+  }
+  .studio .player-heading:has(.local-source) .lab-toggle span {
+    font-size: 12px;
+  }
+  .signal i:not(:nth-child(4n + 1)) {
+    display: none;
+  }
+  .signal i {
+    width: 1.3%;
+  }
+}
+@media (max-width: 345px) {
+  .studio .player-heading .sample-heading {
+    font-size: 12px;
+  }
+  .studio .player .run svg {
+    display: none;
+  }
+}
+
+.studio .player .clock span {
+  display: inline;
+  font-size: inherit;
+}
+.studio .player .clock {
+  white-space: nowrap;
+}
+@media (max-width: 1000px) {
+  .studio .overview .ruler span:nth-child(even) {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .studio .overview .ruler span:not(:nth-child(4n + 1)) {
+    display: none;
+  }
+}

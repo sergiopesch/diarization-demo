@@ -13,6 +13,7 @@ export default defineConfig({
   fullyParallel: false,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
+    launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
     baseURL: `http://localhost:${appPort}`,
     trace: "retain-on-failure",
   },
@@ -27,7 +28,8 @@ export default defineConfig({
       command: `LOCAL_TRANSCRIPTION_API_URL=http://127.0.0.1:${workerPort} npm run dev -- --port ${appPort}`,
       url: `http://localhost:${appPort}`,
       reuseExistingServer: !process.env.CI,
-      timeout: 30_000,
+      // First startup may also download and verify the model bundles.
+      timeout: 360_000,
     },
   ],
   projects: [

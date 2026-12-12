@@ -1,11 +1,16 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  devIndicators: false,
   turbopack: {
     root: __dirname,
   },
   async headers() {
     return [
+      {
+        source: "/models/v1/:asset*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
       {
         source: "/:path*",
         headers: [
@@ -31,5 +36,13 @@ const nextConfig = {
     ];
   },
 };
+
+// Only the .tsx homepage and layout are needed on a static host.
+// API handlers and the comparison page use .ts entrypoints.
+if (process.env.BROWSER_ONLY === "1") {
+  nextConfig.output = "export";
+  nextConfig.pageExtensions = ["tsx"];
+  delete nextConfig.headers;
+}
 
 module.exports = nextConfig;
