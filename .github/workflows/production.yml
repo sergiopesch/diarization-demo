@@ -27,7 +27,11 @@ jobs:
         run: |
           for delay in 0 10 20 40; do
             sleep "$delay"
-            node scripts/check-production.mjs && exit 0
+            if result=$(node scripts/check-production.mjs 2>&1); then
+              echo "$result"
+              exit 0
+            fi
+            echo "$result"
           done
-          echo "::error::Check the production branch and domain assignment in Vercel."
+          echo "::error::$result"
           exit 1

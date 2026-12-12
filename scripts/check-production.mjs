@@ -26,9 +26,17 @@ async function request(path, method) {
 try {
   const html = await (await request("/", "GET")).text();
   const actual = html.match(/<meta name="deployment-commit" content="([0-9a-f]{40})"/)?.[1];
-  if (actual !== expected) {
-    throw Error(`Expected ${expected}, found ${actual ?? "no deployment commit"} on the homepage`);
+  if (!actual) {
+    if (/<h1\b[^>]*>\s*Live diarization\s*<\/h1>/i.test(html)) {
+      throw Error(
+        "The legacy Live diarization homepage is still live. Check Vercel's production branch and domain assignment."
+      );
+    }
+    throw Error(
+      "Homepage has no deployment marker. Check VERCEL_GIT_COMMIT_SHA in the build environment."
+    );
   }
+  if (actual !== expected) throw Error(`Expected ${expected}, found ${actual} on the homepage`);
   await Promise.all(
     assets.map(async (path) => {
       const { headers } = await request(path, "HEAD");
