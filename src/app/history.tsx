@@ -30,6 +30,18 @@ export function History({
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
   const sample = !runs[0].analysis;
+  // Tags, names and corrections don't change the original prediction used for scoring.
+  const scoreOriginal = useMemo(() => {
+    const scores = new WeakMap<Turn[], ReturnType<typeof scoreTurns>>();
+    return (turns: Turn[]) => {
+      if (!reference) return;
+      const existing = scores.get(turns);
+      if (existing) return existing;
+      const score = scoreTurns(reference, turns);
+      scores.set(turns, score);
+      return score;
+    };
+  }, [reference]);
   const rows = useMemo(
     () =>
       runs.map((r) => ({
@@ -39,9 +51,9 @@ export function History({
         tuning: r.tuning,
         detectedSpeakers: new Set(r.original.map((t) => t.speaker)).size,
         turns: r.original.length,
-        score: r.evidence && reference ? scoreTurns(reference, r.original) : undefined,
+        score: r.evidence ? scoreOriginal(r.original) : undefined,
       })),
-    [runs, reference]
+    [runs, scoreOriginal]
   );
   const selected = rows.find((row) => row.id === run.id)!;
   const { score, settings } = selected;
@@ -85,28 +97,27 @@ export function History({
           </button>
         )}
       </div>
-      {rows.length === 1 && sample ? (
+      <div className="run-list">
+        {rows.map(({ id, label, settings, score, detectedSpeakers }, i) => (
+          <button key={id} aria-pressed={id === run.id} onClick={() => select(i)}>
+            {id === run.id ? <CheckCircle2 size={19} /> : <Circle size={19} />}
+            <strong>{label}</strong>
+            <span>{settings ? seconds(settings.elapsedMs) : ""}</span>
+            <span>
+              {id === 0
+                ? "Reference"
+                : score
+                  ? score.der.toFixed(1) + "% DER"
+                  : detectedSpeakers + (detectedSpeakers === 1 ? " voice" : " voices")}
+            </span>
+          </button>
+        ))}
+      </div>
+      {settings?.timings?.reused && (
         <p>
-          Choose <strong>Run analysis</strong> to compare Fast and Accurate against the sample
-          timings.
+          Accurate reused work from Fast. Its time shows only the extra work. Run each mode
+          separately to compare speeds.
         </p>
-      ) : (
-        <div className="run-list">
-          {rows.map(({ id, label, settings, score, detectedSpeakers }, i) => (
-            <button key={id} aria-pressed={id === run.id} onClick={() => select(i)}>
-              {id === run.id ? <CheckCircle2 size={19} /> : <Circle size={19} />}
-              <strong>{label}</strong>
-              <span>{settings ? seconds(settings.elapsedMs) : ""}</span>
-              <span>
-                {id === 0
-                  ? "Reference"
-                  : score
-                    ? score.der.toFixed(1) + "% DER"
-                    : detectedSpeakers + (detectedSpeakers === 1 ? " voice" : " voices")}
-              </span>
-            </button>
-          ))}
-        </div>
       )}
       {run.tuning && (
         <p>
@@ -131,8 +142,12 @@ export function History({
             <dd>{selected.detectedSpeakers}</dd>
             <dt>Requested count</dt>
             <dd>{settings.speakers || "Auto"}</dd>
-            <dt>Processing speed</dt>
-            <dd>{((duration * 1000) / settings.elapsedMs).toFixed(2)}×</dd>
+            {!settings.timings?.reused && (
+              <>
+                <dt>Processing speed</dt>
+                <dd>{((duration * 1000) / settings.elapsedMs).toFixed(2)}×</dd>
+              </>
+            )}
             {settings.timings && (
               <>
                 <dt>Speaker analysis</dt>

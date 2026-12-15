@@ -16,6 +16,7 @@ test("previews both mixes locally and respects overlap already in a sample", asy
   const files = watchModels(page);
   await page.setViewportSize({ width: 390, height: 820 });
   await page.goto("/");
+  await page.getByRole("button", { name: "Experiment lab", exact: true }).click();
   const original = page.getByRole("button", { name: "A Original", exact: true });
   const mix = page.getByRole("button", { name: "B Test mix", exact: true });
   const sync = page.getByRole("checkbox", { name: "Sync playback" });
@@ -52,6 +53,7 @@ test("scores the analyzed mix against the moved handoffs and preserves original 
   test.setTimeout(120_000);
   const files = watchModels(page);
   await page.goto("/");
+  await page.getByRole("button", { name: "Experiment lab", exact: true }).click();
   await page.getByLabel("Edit turn 1", { exact: true }).click();
   const form = page.getByRole("dialog");
   await form.getByLabel("Transcript").fill("Only on my original");

@@ -2,20 +2,22 @@
 
 Test **who spoke when** in your browser. The homepage runs pyannote segmentation, WeSpeaker voice matching and optional English transcription on your device. No account, GPU, API key or inference server is needed. Your recordings and voice embeddings stay in the tab.
 
-![Diarization Demo showing three speaker timelines and a test mix for Before sunrise](docs/assets/diarization-demo.png)
+![Diarization Demo showing three speaker timelines and the transcript for Before sunrise](docs/assets/diarization-demo.png)
 
 ## Try it in a minute
 
 1. Choose **Before sunrise** for three distinct voices, **Wrong address** for interruptions, or **Moon café** for a four-person roundtable. The initial sample shows a reviewed script and reference timings.
 2. Choose **Under the hood** or the layers icon beside any turn. Try **Compare voices** to play the points on the voice map. The first visit opens a saved prediction from a real Accurate run, so you can explore before downloading the models.
-3. Click **Run analysis**. Keep **Auto-detect** and uncheck **Include English transcript** to test speaker labeling alone. Choose **Start analysis** for the selected mode, or **Compare both modes** to run Fast and then Accurate on the same audio.
+3. Click **Run analysis**. Keep **Auto-detect** and uncheck **Include English transcript** to test speaker labeling alone. Choose **Start analysis** for the selected mode, or **Compare both modes** to run Fast and then Accurate on the same audio. Accurate reuses the shared computations and reports its additional time. Run the modes separately for an independent speed comparison.
 4. Switch between the reference and predictions under **Run history**. Select **Run details** for elapsed time per stage, processing speed and speaker errors. The download icon saves a comparison report as JSON. Repeat after models have loaded for a fairer timing comparison.
 
 **Fast** reuses more voice comparisons across overlapping windows. **Accurate** checks more individual observations. Both process the entire clip. The modes can make the same mistakes, especially on brief replies and simultaneous speech. A lower diarization error rate (DER) is better. It measures missed, extra and misattributed speaker time, including overlap. It does not measure spelling or word accuracy. The synthetic examples were used in development. See the [measurements and limitations](docs/browser-diarization.md) for results on harder recordings.
 
+Press **Space** to play or pause, **/** to search the transcript and **?** for keyboard shortcuts. On a touch screen, use the corresponding buttons.
+
 ## Try the Experiment lab
 
-Open the flask beside **Run analysis**. The lab opens automatically on the first sample.
+Choose **Experiment lab** (the flask beside **Run analysis**). Each tool loads on demand, so you can play the samples and search the transcript without opening the lab.
 
 - **Stress test**. Try 12 dB of signal-to-noise ratio, 300 ms of overlap and room echo on **Before sunrise**. Click A and B to hear the handoffs. **Analyze test mix** runs Accurate on the changed recording and scores it against the adjusted reference. Select **Original** to recover the original runs and edits.
 - **Tune groups**. Choose a bar to preview one of 15 automatic similarity cutoffs, or try a fixed count. The worker reuses the detected speech, voice comparisons and existing word timings. **Keep as new run** saves a separate prediction. The sample guides work before the first model download. For your own audio, run multi-speaker analysis first.
@@ -196,6 +198,9 @@ its API routes. Use `npm run build:web` only for a standalone static export.
    commit with local `HEAD` and verifies the sample and model asset headers.
    The **Verify production** workflow runs this check after Vercel reports a
    successful deployment of the current `main` commit, including a Preview.
+   Run the workflow manually on `main` for a full smoke test. Chromium plays
+   the public sample, edits and exports a transcript, and verifies the speaker
+   order and transcript from real in-browser inference using the bundled MP3.
 4. If the release is still a Preview, open **Deployments**, confirm the commit,
    and select **Promote to Production**. Check the public URL again. For a bad
    release, restore the last known good deployment in Vercel before fixing `main`.

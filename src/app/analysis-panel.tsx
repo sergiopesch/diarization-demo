@@ -1,5 +1,5 @@
-import { useEffect, useState, type RefObject } from "react";
-import { Check, Cpu, Gauge, ScanLine, Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { AudioLines, Check, Cpu, Gauge, ScanLine, Sparkles, X } from "lucide-react";
 import { speakerCounts, type Mode } from "@/lib/browser/demo";
 
 export type Settings = { mode: Mode; speakers: number; transcript: boolean };
@@ -101,8 +101,17 @@ export function Progress({
   progress: number;
   cancel: () => void;
 }) {
+  const panel = useRef<HTMLElement>(null);
   const [seconds, setSeconds] = useState(0);
+  const hint = /transcri/i.test(stage)
+    ? "Zipformer turns speech into English words and aligns them with each speaker."
+    : /matching/i.test(stage)
+      ? "WeSpeaker compares short voice samples to recognize returning speakers."
+      : stage.includes("Linking")
+        ? "Grouping similar voices and joining their speech into turns."
+        : "Scanning short, overlapping windows for speech, silence and interruptions.";
   useEffect(() => {
+    panel.current?.scrollIntoView({ block: "nearest" });
     const start = performance.now();
     const timer = window.setInterval(
       () => setSeconds(Math.floor((performance.now() - start) / 1000)),
@@ -111,12 +120,16 @@ export function Progress({
     return () => window.clearInterval(timer);
   }, []);
   return (
-    <section className="sheet pending">
-      <div role="status">{stage}</div>
+    <section className="sheet pending" ref={panel}>
+      <div className="job-heading">
+        <AudioLines size={20} />
+        <strong role="status">{stage}</strong>
+        <span>
+          {progress}% · {seconds}s
+        </span>
+      </div>
       <progress aria-label="Analysis progress" value={progress} max="100" />
-      <span>
-        {progress}% · {seconds}s
-      </span>
+      <p>{hint}</p>
       <button className="action" onClick={cancel}>
         Cancel
       </button>
@@ -146,9 +159,9 @@ export function Help({ dialog }: { dialog: RefObject<HTMLDialogElement> }) {
       </p>
       <p>
         <strong>Test your browser.</strong> Choose Run analysis to process the audio from scratch.
-        Choose <strong>Compare both modes</strong> to run Fast and then Accurate. Select a run to
-        inspect the speaker turns and timing. Try specifying a speaker count for short replies.
-        Overlapping words can be missed.
+        Choose <strong>Compare both modes</strong> to run Fast and then Accurate. Accurate reuses
+        shared results, so its time only covers the extra work. Run each mode separately to compare
+        speed. Try specifying a speaker count for short replies. Overlapping words can be missed.
       </p>
       <p>
         <strong>Under the hood.</strong> Choose a step or the layers icon beside a turn to inspect

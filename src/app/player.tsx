@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  AudioLines,
+  ChevronDown,
   FlaskConical,
   Minus,
   Plus,
@@ -11,7 +11,7 @@ import {
   Play,
   RotateCcw,
   RotateCw,
-  Sparkles,
+  ScanLine,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -37,7 +37,7 @@ type Props = {
   clip: Clip | null;
   turns: Turn[];
   time: number;
-  setTime: (time: number) => void;
+  setTime: (time: number, sync?: boolean) => void;
   onSeek: (time: number) => void;
   selected: number;
   jump: (index: number) => void;
@@ -51,6 +51,13 @@ type Props = {
   looping?: boolean;
   onLoop?: () => void;
   choose: (example: Example) => void;
+};
+
+// Rounded media durations, including the brief silences after each final word.
+const sampleLengths: Record<string, string> = {
+  "before-sunrise": "0:31",
+  "quick-exchange": "0:22",
+  roundtable: "0:25",
 };
 
 export function Player({
@@ -98,22 +105,6 @@ export function Player({
   useEffect(() => {
     if (audioRef.current) audioRef.current.muted = silent;
   }, [silent, audioRef]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !playing) return;
-    let frame: number;
-    let last = -Infinity;
-    const update = (now = performance.now()) => {
-      if (!audio.paused && now - last >= 30) {
-        last = now;
-        setTime(Math.min(duration, audio.currentTime));
-      }
-      frame = requestAnimationFrame(update);
-    };
-    update();
-    return () => cancelAnimationFrame(frame);
-  }, [audioRef, duration, playing, setTime]);
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -174,14 +165,18 @@ export function Player({
         src={clip?.url}
         preload="metadata"
         onTimeUpdate={(e) => {
-          if (!e.currentTarget.paused) setTime(Math.min(duration, e.currentTarget.currentTime));
+          if (!e.currentTarget.paused && document.hidden)
+            setTime(Math.min(duration, e.currentTarget.currentTime));
           if (e.currentTarget.currentTime >= MAX_SECONDS) e.currentTarget.pause();
         }}
         onPlay={() => {
           setPlaying(true);
           setError(false);
         }}
-        onPause={() => setPlaying(false)}
+        onPause={(event) => {
+          setPlaying(false);
+          setTime(Math.min(duration, event.currentTarget.currentTime));
+        }}
         onEnded={() => {
           setPlaying(false);
           setTime(duration);
@@ -222,6 +217,7 @@ export function Player({
               {examples.map((item) => (
                 <button
                   key={item.id}
+                  aria-label={item.title}
                   aria-pressed={item.id === clip?.sample?.id}
                   disabled={busy}
                   title={item.description}
@@ -229,8 +225,13 @@ export function Player({
                     if (clip?.sample?.id !== item.id) choose(item);
                   }}
                 >
-                  <AudioLines size={21} />
-                  {item.title}
+                  <span className="sample-art" aria-hidden />
+                  <span className="sample-info">
+                    {item.title}
+                    <small>
+                      {item.description.split(" · ")[0]} · {sampleLengths[item.id]}
+                    </small>
+                  </span>
                 </button>
               ))}
             </div>
@@ -250,7 +251,7 @@ export function Player({
           </button>
         )}
         <button className="action run" disabled={!clip || busy} onClick={onAnalyze}>
-          <Sparkles size={18} /> Run analysis
+          <ScanLine size={19} /> Run analysis
         </button>
       </div>
       {offset > 0 && (
@@ -258,9 +259,13 @@ export function Player({
           Excerpt from {offset.toFixed(2)} s · Playback and exports use source times
         </p>
       )}
+      {!clip && busy && <div className="track-placeholder" aria-hidden />}
       {clip && (
         <Tracks
           samples={clip.samples}
+          audioRef={audioRef}
+          playing={playing}
+          setTime={setTime}
           turns={turns}
           time={time}
           offset={offset}
@@ -288,7 +293,9 @@ export function Player({
             >
               <Minus size={16} />
             </button>
-            {zoom > 1 && (
+            {zoom === 1 ? (
+              <span className="zoom-value">1×</span>
+            ) : (
               <button
                 className="zoom-fit"
                 title="Fit recording"
@@ -317,7 +324,7 @@ export function Player({
               disabled={busy}
               onClick={onLoop}
             >
-              <Repeat1 size={17} />
+              <Repeat1 size={16} /> <span>Loop</span>
             </button>
           )}
         </div>
@@ -327,8 +334,8 @@ export function Player({
             aria-label="Back 10 seconds"
             onClick={() => seek(time - 10)}
           >
-            <RotateCcw />
-            <b>10</b>
+            <RotateCcw size={17} />
+            <b>10s</b>
           </button>
           <button
             aria-label={playing ? "Pause" : "Play"}
@@ -348,25 +355,29 @@ export function Player({
             aria-label="Forward 10 seconds"
             onClick={() => seek(time + 10)}
           >
-            <RotateCw />
-            <b>10</b>
+            <b>10s</b>
+            <RotateCw size={17} />
           </button>
         </div>
         <div className="volume">
-          <select
-            aria-label="Playback speed"
-            value={speed}
-            onChange={(event) => {
-              if (audioRef.current) audioRef.current.playbackRate = +event.target.value;
-              setSpeed(+event.target.value);
-            }}
-          >
-            {[0.5, 0.75, 1, 1.25, 1.5, 2].map((value) => (
-              <option value={value} key={value}>
-                {value}x
-              </option>
-            ))}
-          </select>
+          <label className="speed">
+            <span>Speed</span>
+            <select
+              aria-label="Playback speed"
+              value={speed}
+              onChange={(event) => {
+                if (audioRef.current) audioRef.current.playbackRate = +event.target.value;
+                setSpeed(+event.target.value);
+              }}
+            >
+              {[0.5, 0.75, 1, 1.25, 1.5, 2].map((value) => (
+                <option value={value} key={value}>
+                  {value}×
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={14} />
+          </label>
           <button
             aria-label={volume ? "Mute" : "Unmute"}
             onClick={() => changeVolume(volume ? 0 : previousVolume.current)}
@@ -375,6 +386,7 @@ export function Player({
           </button>
           <input
             type="range"
+            style={{ backgroundSize: volume * 100 + "% 100%" }}
             aria-label="Volume"
             min="0"
             max="1"
@@ -382,6 +394,7 @@ export function Player({
             value={volume}
             onChange={(event) => changeVolume(+event.target.value)}
           />
+          <span className="volume-level">{Math.round(volume * 100)}%</span>
         </div>
       </div>
       {error && <p role="alert">Playback failed. Try a different audio format.</p>}

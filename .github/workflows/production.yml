@@ -13,7 +13,7 @@ jobs:
       github.repository == 'sergiopesch/diarization-demo' &&
       (github.event_name == 'workflow_dispatch' || github.event.deployment_status.state == 'success')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       # Always run trusted code from main, including for Preview events.
       - uses: actions/checkout@v7
@@ -35,3 +35,19 @@ jobs:
           done
           echo "::error::$result"
           exit 1
+
+      # Only download the models in Chromium for an explicit release check.
+      - uses: actions/setup-node@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Test playback, editing, export and on-device inference on the public site
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          E2E_LIVE: "1"
+        run: |
+          npm ci --no-audit --no-fund --loglevel=error
+          npx playwright install --with-deps chromium
+          npm run test:e2e -- --reporter=github,list

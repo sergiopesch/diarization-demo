@@ -1,3 +1,4 @@
+import type { AnalysisTimings } from "./analysis.worker";
 import type { Evidence } from "./evidence";
 import { extraExamples } from "./examples";
 import type { Turn } from "./turns";
@@ -73,7 +74,7 @@ export type Run = {
   analysis?: {
     mode: Mode;
     elapsedMs: number;
-    timings?: { speakersMs: number; transcriptMs: number };
+    timings?: AnalysisTimings;
     speakers: number;
     transcript: boolean;
   };

@@ -62,3 +62,24 @@ test("looping replays the selected passage and seeking exits the loop", async ({
   await player.getByRole("button", { name: "Pause", exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
+
+test("keeps the transcript in sync without scrolling away from the mixer", async ({ page }) => {
+  const clips: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/before-sunrise.mp3")) clips.push(request.url());
+  });
+  await page.goto("/");
+  const rows = page.locator(".turn");
+  await expect(rows).toHaveCount(7);
+  const lab = page.getByRole("button", { name: "Experiment lab" });
+  await expect(lab).toHaveAttribute("aria-expanded", "false");
+  const seek = page.getByLabel("Seek audio", { exact: true });
+  await seek.fill("28");
+  await expect(rows.last()).toHaveAttribute("aria-current", "true");
+  await expect.poll(() => page.locator(".turns").evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeInViewport();
+  await seek.fill("0");
+  await expect(rows.first()).toHaveAttribute("aria-current", "true");
+  await expect.poll(() => page.locator(".turns").evaluate((el) => el.scrollTop)).toBe(0);
+  expect(clips).toHaveLength(1);
+});

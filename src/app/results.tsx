@@ -1,10 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Tags,
-  ArrowDownUp,
-  ArrowRight,
   GitMerge,
-  Plus,
   Redo2,
   RotateCcw,
   Layers3,
@@ -23,9 +20,17 @@ import { createDownload, runName, type Run } from "@/lib/browser/demo";
 import { exportTurns, type TurnFormat } from "@/lib/browser/export";
 import { correctTurn, edited, withSourceTime } from "@/lib/browser/passages";
 import { color, SpeakerMark } from "./speaker-mark";
-import { History } from "./history";
-import { availableSpeaker, canReview, mergeSpeakers } from "@/lib/browser/review";
+import { lazyTool } from "./lazy-tool";
+import { canReview } from "@/lib/browser/review";
 import "./review.css";
+import "./results.css";
+
+const History = memo(lazyTool(() => import("./history").then((m) => m.History)));
+const EditTurn = lazyTool(() => import("./review-dialogs").then((m) => m.EditTurn));
+const MergeSpeakers = lazyTool(() => import("./review-dialogs").then((m) => m.MergeSpeakers));
+export const SpeakerEditor = lazyTool(() =>
+  import("./review-dialogs").then((m) => m.SpeakerEditor)
+);
 
 type Props = React.ComponentProps<typeof History> & {
   samples: Float32Array;
@@ -34,215 +39,6 @@ type Props = React.ComponentProps<typeof History> & {
   explain: (index: number) => void;
   edit: (run: Run, action?: "undo" | "redo") => void;
 };
-
-function EditTurn({
-  turn,
-  close,
-  save,
-  speakers,
-  label,
-  duration,
-  offset,
-}: {
-  turn: Turn;
-  close: () => void;
-  save: (turn: Turn) => void;
-  speakers: number[];
-  label: (id: number) => string;
-  duration: number;
-  offset: number;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [error, setError] = useState("");
-  const nextSpeaker = availableSpeaker(speakers);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-  return (
-    <dialog ref={dialog} aria-labelledby="edit-heading" onClose={close}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          const start =
-            Number(data.get("start")) === +(turn.start + offset).toFixed(4)
-              ? turn.start
-              : Number(data.get("start")) - offset;
-          const end =
-            Number(data.get("end")) === +(turn.end + offset).toFixed(4)
-              ? turn.end
-              : Number(data.get("end")) - offset;
-          const speaker = Number(data.get("speaker"));
-          const text = String(data.get("text")).trim();
-          if (!(start >= 0 && end > start && start < duration && end <= duration + 0.001)) {
-            setError("End time must follow start time and fit within the recording.");
-            return;
-          }
-          save({ speaker, start, end: Math.min(end, duration), text });
-          dialog.current?.close();
-        }}
-      >
-        <button
-          type="button"
-          aria-label="Close"
-          className="close"
-          onClick={() => dialog.current?.close()}
-        >
-          <X />
-        </button>
-        <h2 id="edit-heading">Edit turn</h2>
-        <label className="setting">
-          Speaker
-          <select name="speaker" defaultValue={turn.speaker}>
-            {speakers.map((id) => (
-              <option key={id} value={id}>
-                {label(id)}
-              </option>
-            ))}
-            {nextSpeaker && <option value={nextSpeaker}>New speaker</option>}
-          </select>
-        </label>
-        <div className="turn-times">
-          <label>
-            Start (seconds)
-            <input
-              type="number"
-              step="any"
-              defaultValue={+(turn.start + offset).toFixed(4)}
-              name="start"
-              required
-              min={offset}
-            />
-          </label>
-          <label>
-            End (seconds)
-            <input
-              type="number"
-              step="any"
-              defaultValue={+(turn.end + offset).toFixed(4)}
-              name="end"
-              required
-              min={offset}
-            />
-          </label>
-        </div>
-        <label>
-          Transcript
-          <textarea name="text" defaultValue={turn.text} rows={3} maxLength={12000} />
-        </label>
-        {error && <p role="alert">{error}</p>}
-        <button className="action primary" type="submit">
-          Save changes
-        </button>
-      </form>
-    </dialog>
-  );
-}
-
-function MergeSpeakers({
-  run,
-  speakers,
-  initial,
-  save,
-  close,
-}: {
-  run: Run;
-  speakers: number[];
-  initial: number;
-  save: (run: Run) => void;
-  close: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [source, setSource] = useState(initial);
-  const [target, setTarget] = useState(speakers.find((id) => id !== initial)!);
-  const count = (id: number) => run.turns.filter((t) => t.speaker === id).length;
-  const moving = count(source);
-  const kept = count(target);
-  const name = (id: number) => run.names[id] || "Speaker " + id;
-  const swap = () => {
-    setSource(target);
-    setTarget(source);
-  };
-  function choice(which: "source" | "target") {
-    const value = which === "source" ? source : target;
-    return (
-      <label>
-        {which === "source" ? "Move turns from" : "Keep as"}
-        <span className="merge-select">
-          <SpeakerMark id={value} size={18} />
-          <select
-            value={value}
-            aria-label={which === "source" ? "Source speaker" : "Target speaker"}
-            onChange={(event) => {
-              const id = +event.target.value;
-              if (id === (which === "source" ? target : source)) swap();
-              else if (which === "source") setSource(id);
-              else setTarget(id);
-            }}
-          >
-            {speakers.map((id) => (
-              <option key={id} value={id}>
-                {run.names[id] ? name(id) + " · Speaker " + id : name(id)}
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={17} />
-        </span>
-      </label>
-    );
-  }
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-  return (
-    <dialog ref={dialog} aria-labelledby="merge-heading" className="merge-speakers" onClose={close}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          save(mergeSpeakers(run, source, target));
-          dialog.current?.close();
-        }}
-      >
-        <button
-          className="close"
-          type="button"
-          aria-label="Close"
-          onClick={() => dialog.current?.close()}
-        >
-          <X />
-        </button>
-        <h2 id="merge-heading">Merge speakers</h2>
-        <p>Use this when two labels belong to the same voice.</p>
-        {choice("source")}
-        <button
-          type="button"
-          className="swap-speakers"
-          aria-label="Swap speakers"
-          title="Swap speakers"
-          onClick={swap}
-        >
-          <ArrowDownUp size={17} />
-        </button>
-        {choice("target")}
-        <div className="merge-preview" role="status">
-          <div className="merge-count" aria-hidden>
-            <SpeakerMark id={source} /> {moving} <Plus size={14} />
-            <SpeakerMark id={target} /> {kept} <ArrowRight size={17} />
-            <SpeakerMark id={target} /> {moving + kept}
-          </div>
-          <strong>
-            {moving} {moving === 1 ? "turn" : "turns"} from {name(source)} will move to{" "}
-            {name(target)}.
-          </strong>
-          <span>We keep all timings and combine both speakers’ tags. You can undo this edit.</span>
-        </div>
-        <button className="action primary" type="submit">
-          <GitMerge size={18} /> Merge speakers
-        </button>
-      </form>
-    </dialog>
-  );
-}
 
 // Leave the browser's undo stack alone while typing or using another tool.
 function EditHistory({ run, edit, reset }: Pick<Props, "edit" | "run"> & { reset: () => void }) {
@@ -305,13 +101,81 @@ function EditHistory({ run, edit, reset }: Pick<Props, "edit" | "run"> & { reset
   );
 }
 
-function matchText(text: string, query: string) {
+type RowControls = Pick<Props, "offset" | "jump" | "explain"> & {
+  correct: (index: number) => void;
+};
+
+function matchText(text: string, query?: RegExp) {
   if (!query) return text;
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text
-    .split(new RegExp("(" + escaped + ")", "gi"))
-    .map((piece, i) => (i % 2 ? <mark key={i}>{piece}</mark> : piece));
+  return text.split(query).map((piece, i) => (i % 2 ? <mark key={i}>{piece}</mark> : piece));
 }
+
+// During playback only the previous and current turn need to repaint.
+const TurnRow = memo(function TurnRow({
+  turn,
+  speaker,
+  index,
+  query,
+  selected,
+  tags,
+  offset,
+  jump,
+  explain,
+  correct,
+}: RowControls & {
+  turn: Turn;
+  speaker: string;
+  index: number;
+  query?: RegExp;
+  selected: boolean;
+  tags?: string[];
+}) {
+  return (
+    <div className="turn-row">
+      <button className="turn" aria-current={selected} onClick={() => jump(index)}>
+        <span aria-hidden className="turn-number">
+          {index + 1}
+        </span>
+        <SpeakerMark id={turn.speaker} size={14} />
+        <strong>{matchText(speaker, query)}</strong>
+        <time
+          title={
+            (turn.start + offset).toFixed(2) + " – " + (turn.end + offset).toFixed(2) + " seconds"
+          }
+        >
+          {timestamp(turn.start + offset)}
+          {!turn.text && " – " + timestamp(turn.end + offset)}
+        </time>
+        {tags?.length ? (
+          <span className="turn-tags">
+            {tags.map((tag) => (
+              <span key={tag}>{matchText(tag, query)}</span>
+            ))}
+          </span>
+        ) : null}
+        {turn.text && <span className="words">{matchText(turn.text, query)}</span>}
+      </button>
+      <div className="turn-tools">
+        <button
+          className="edit-turn"
+          aria-label={"Explain passage " + (index + 1)}
+          title="Under the hood"
+          onClick={() => explain(index)}
+        >
+          <Layers3 size={17} />
+        </button>
+        <button
+          aria-label={"Edit turn " + (index + 1)}
+          className="edit-turn"
+          title="Edit turn"
+          onClick={() => correct(index)}
+        >
+          <Pencil size={16} />
+        </button>
+      </div>
+    </div>
+  );
+});
 
 const Rows = memo(function Rows({
   turns,
@@ -320,74 +184,65 @@ const Rows = memo(function Rows({
   query,
   selected,
   tags,
-  offset,
-  jump,
-  explain,
-  correct,
-}: {
+  ...controls
+}: RowControls & {
   turns: Turn[];
   names: Run["names"];
   indices: number[];
   query: string;
   selected: number;
   tags: Run["tags"];
-  offset: number;
-  jump: (index: number) => void;
-  explain: (index: number) => void;
-  correct: (i: number) => void;
 }) {
-  const rows = indices.map((index) => {
-    const turn = turns[index];
-    const speaker = names[turn.speaker] || "Speaker " + turn.speaker;
-    return (
-      <div className="turn-row" key={index}>
-        <button className="turn" aria-current={selected === index} onClick={() => jump(index)}>
-          <SpeakerMark id={turn.speaker} size={14} />
-          <strong>{matchText(speaker, query)}</strong>
-          <time
-            title={
-              (turn.start + offset).toFixed(2) + " – " + (turn.end + offset).toFixed(2) + " seconds"
-            }
-          >
-            {timestamp(turn.start + offset)}
-            {!turn.text && " – " + timestamp(turn.end + offset)}
-          </time>
-          {tags?.[turn.speaker]?.length ? (
-            <span className="turn-tags">
-              {tags[turn.speaker].map((tag) => (
-                <span key={tag}>{matchText(tag, query)}</span>
-              ))}
-            </span>
-          ) : null}
-          {turn.text && <span className="words">{matchText(turn.text, query)}</span>}
-        </button>
-        <div className="turn-tools">
-          <button
-            className="edit-turn"
-            aria-label={"Explain passage " + (index + 1)}
-            title="Under the hood"
-            onClick={() => explain(index)}
-          >
-            <Layers3 size={17} />
-          </button>
-          <button
-            aria-label={"Edit turn " + (index + 1)}
-            className="edit-turn"
-            title="Edit turn"
-            onClick={() => correct(index)}
-          >
-            <Pencil size={16} />
-          </button>
-        </div>
-      </div>
-    );
-  });
+  const pattern = useMemo(() => {
+    if (!query) return;
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("(" + escaped + ")", "gi");
+  }, [query]);
+  const list = useRef<HTMLDivElement>(null);
+  // Follow the selected passage within the transcript, never scroll the whole page.
+  useEffect(() => {
+    const box = list.current;
+    const row = box?.querySelector<HTMLElement>('.turn[aria-current="true"]');
+    if (!box || !row || box.scrollHeight <= box.clientHeight) return;
+    const bounds = box.getBoundingClientRect();
+    const active = row.getBoundingClientRect();
+    if (active.bottom > bounds.bottom || active.top < bounds.top) {
+      box.scrollTop += active.top - bounds.top - (box.clientHeight - active.height) / 2;
+    }
+  }, [selected]);
   return (
-    <div className="turns">{rows.length ? rows : <p className="empty">No matching turns.</p>}</div>
+    <div className="turns" ref={list}>
+      {indices.length ? (
+        indices.map((index) => {
+          const turn = turns[index];
+          return (
+            <TurnRow
+              key={index}
+              index={index}
+              turn={turn}
+              speaker={names[turn.speaker] || "Speaker " + turn.speaker}
+              query={pattern}
+              selected={selected === index}
+              tags={tags?.[turn.speaker]}
+              {...controls}
+            />
+          );
+        })
+      ) : (
+        <p className="empty">No matching turns.</p>
+      )}
+    </div>
   );
 });
 
-export function Results({ selected, jump, explain, edit, samples, ...history }: Props) {
+export const Results = memo(function Results({
+  selected,
+  jump,
+  explain,
+  edit,
+  samples,
+  ...history
+}: Props) {
   const { run, offset } = history;
   const [tagging, setTagging] = useState<number>();
   const { turns, names } = run;
@@ -467,15 +322,7 @@ export function Results({ selected, jump, explain, edit, samples, ...history }: 
           <h2>
             Speakers <span>{stats.length}</span>
           </h2>
-          <div className="share" aria-hidden>
-            {stats.map(({ id, share }) => (
-              <span
-                key={id}
-                style={{ width: share + "%", background: id === 1 ? "#9653ff" : color(id) }}
-              />
-            ))}
-          </div>
-          {stats.map(({ id, percent, seconds }) => (
+          {stats.map(({ id, percent, seconds, share }) => (
             <div key={id} className="voice">
               <button
                 className="voice-icon"
@@ -528,6 +375,9 @@ export function Results({ selected, jump, explain, edit, samples, ...history }: 
               </button>
               <time title={seconds.toFixed(2) + " seconds"}>{timestamp(Math.round(seconds))}</time>
               <span>{percent}%</span>
+              <div className="speaking-time" aria-hidden>
+                <div style={{ width: share + "%", background: color(id) }} />
+              </div>
             </div>
           ))}
           <div className="counts">
@@ -564,7 +414,19 @@ export function Results({ selected, jump, explain, edit, samples, ...history }: 
             </div>
           )}
         </section>
-        <History {...history} />
+        {history.runs.length === 1 && !run.analysis ? (
+          <section className="sheet history">
+            <div className="history-title">
+              <h2>Run history</h2>
+            </div>
+            <p>
+              Choose <strong>Run analysis</strong> to compare Fast and Accurate against the sample
+              timings.
+            </p>
+          </section>
+        ) : (
+          <History {...history} />
+        )}
       </div>
       <section className="sheet transcript">
         <div className="sheet-head">
@@ -581,10 +443,12 @@ export function Results({ selected, jump, explain, edit, samples, ...history }: 
               else setSearch(true);
             }}
           >
-            <Search size={21} />
+            <Search size={17} />
+            <span>{search ? "Close search" : "Search turns"}</span>
           </button>
           <button className="copy" title="Copy all turns" onClick={copy} aria-label="Copy turns">
             {copied === "Copied all turns" ? <Check /> : <Copy />}
+            <span>{copied === "Copied all turns" ? "Copied" : "Copy"}</span>
           </button>
           <label className="action export" title="Export all turns">
             <Download size={17} />
@@ -744,80 +608,4 @@ export function Results({ selected, jump, explain, edit, samples, ...history }: 
       )}
     </div>
   );
-}
-export function SpeakerEditor({
-  id,
-  run,
-  edit,
-  close,
-}: {
-  id: number;
-  run: Run;
-  edit: (run: Run) => void;
-  close: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-  return (
-    <dialog ref={dialog} aria-labelledby="speaker-edit-label" onClose={close}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          const names = { ...run.names },
-            tags = { ...run.tags };
-          const value = String(form.get("name")).trim();
-          if (!value || value === "Speaker " + id) delete names[id];
-          else names[id] = value;
-          const values = Array.from(
-            new Set(
-              String(form.get("tags"))
-                .split(",")
-                .map((x) => x.trim())
-                .filter(Boolean)
-            )
-          );
-          if (values.length) tags[id] = values;
-          else delete tags[id];
-          edit({ ...run, names, tags });
-          dialog.current?.close();
-        }}
-      >
-        <button
-          type="button"
-          aria-label="Close"
-          className="close"
-          onClick={() => dialog.current?.close()}
-        >
-          <X />
-        </button>
-        <h2 id="speaker-edit-label">Edit Speaker {id}</h2>
-        <p>
-          Apply your own labels across every turn by this speaker in this run. The model results
-          stay unchanged.
-        </p>
-        <label>
-          Display name
-          <input
-            name="name"
-            placeholder={"Speaker " + id}
-            maxLength={40}
-            defaultValue={run.names[id]}
-          />
-        </label>
-        <label>
-          Tags, ArrowDownUp, ArrowRight, GitMerge, Plus, Redo2, RotateCcw, separated by commas
-          <input
-            name="tags"
-            maxLength={Math.max(128, run.tags?.[id]?.join(", ").length ?? 0)}
-            defaultValue={run.tags?.[id]?.join(", ")}
-            placeholder="Host, opening remarks"
-          />
-        </label>
-        <button className="action primary">Apply to all turns</button>
-      </form>
-    </dialog>
-  );
-}
+});

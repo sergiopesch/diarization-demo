@@ -151,9 +151,6 @@
   height: 40px;
   filter: saturate(1.4) brightness(0.87);
 }
-.ab-signal .signal i {
-  width: 0.49%;
-}
 .ab-signal input {
   position: absolute;
   inset: 0;
@@ -549,9 +546,6 @@
   .ab-controls .lab-check {
     width: auto;
   }
-  .ab-signal .signal i {
-    width: 0.95%;
-  }
   .lab-selects label {
     flex: 1;
     flex-wrap: wrap;
@@ -644,10 +638,6 @@
   .lab-tabs button {
     font-size: 12px;
   }
-  .ab-signal .signal i {
-    min-width: 1px;
-    width: 1%;
-  }
   .experiment .lab-primary {
     font-size: 13px;
     padding: 0 10px;
@@ -693,10 +683,5 @@
   .lab-slider input,
   .cutoff input {
     margin-block: 7px;
-  }
-}
-@media (max-width: 390px) {
-  .ab-signal .signal i {
-    width: 1.7%;
   }
 }

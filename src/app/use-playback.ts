@@ -42,7 +42,7 @@ export function usePlayback(
       : (current?.order?.[row] ?? row);
   const display = current?.order?.indexOf(selected) ?? selected;
   const updateTime = useCallback(
-    (to: number) => {
+    (to: number, sync = true) => {
       if (limit.current !== undefined && to >= limit.current) {
         if (looping && audio.current) {
           const track = audio.current;
@@ -59,7 +59,7 @@ export function usePlayback(
           audio.current.currentTime = last;
         }
         setTime(last);
-      } else setTime(to);
+      } else if (sync) setTime(to);
     },
     [looping]
   );

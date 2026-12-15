@@ -8,6 +8,7 @@ test("explores the measured cutoff curve without changing the original predictio
     if (r.url().includes("/models/")) models.push(r.url());
   });
   await page.goto("/");
+  await page.getByRole("button", { name: "Experiment lab", exact: true }).click();
   await page.getByRole("button", { name: "Tune groups", exact: true }).click();
 
   const chart = page.getByRole("region", { name: "Cutoff comparison" });
@@ -70,6 +71,7 @@ test("makes a long comparison opt-in, cancellable and restartable", async ({ pag
     });
   });
   await page.goto("/");
+  await page.getByRole("button", { name: "Experiment lab", exact: true }).click();
   await page.getByRole("button", { name: "Tune groups", exact: true }).click();
   const chart = page.getByRole("region", { name: "Cutoff comparison" });
   const start = chart.getByRole("button", { name: "Compare cutoffs" });

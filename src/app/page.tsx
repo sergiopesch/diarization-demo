@@ -23,6 +23,7 @@ import { Recorder } from "./recorder";
 import { Results } from "./results";
 import type { TestMix } from "./stress-test";
 import { usePlayback } from "./use-playback";
+import { Shortcuts } from "./shortcuts";
 import "./studio.css";
 
 export default function Studio() {
@@ -73,7 +74,7 @@ export default function Studio() {
   } = usePlayback(current, duration, busy, setMessage);
 
   const loadClip = useCallback(
-    async (sample: Example, first = false) => {
+    async (sample: Example) => {
       request.current?.abort();
       const controller = new AbortController();
       request.current = controller;
@@ -88,7 +89,7 @@ export default function Studio() {
         const samples = await decode(blob);
         if (controller.signal.aborted) return;
         setMarkers([]);
-        setLab(first ? "stress" : null);
+        setLab(null);
         setStressDraft(undefined);
         setClip({
           samples,
@@ -112,7 +113,7 @@ export default function Studio() {
   );
 
   useEffect(() => {
-    void loadClip(examples[0], true);
+    void loadClip(examples[0]);
     return () => {
       request.current?.abort();
       worker.current?.terminate();
@@ -150,88 +151,87 @@ export default function Studio() {
         "Couldn’t start local analysis. Check your connection and use a current browser with WebAssembly support."
       );
     }
-    function startRun(index: number) {
-      const mode = modes[index];
-      const start = performance.now();
-      const prefix = compare ? (index === 0 ? "Fast (1/2) · " : "Accurate (2/2) · ") : "";
-      function report(stage: string, progress: number) {
-        setJob({
-          stage: prefix + stage,
-          progress: Math.floor((100 * index + progress) / modes.length),
-        });
-      }
-      report("Starting analysis", 0);
-      try {
-        const instance = new Worker(new URL("../lib/browser/analysis.worker.ts", import.meta.url), {
-          type: "module",
-        });
-        worker.current = instance;
-        instance.onerror = instance.onmessageerror = () => {
-          if (instance === worker.current) fail();
-        };
-        instance.onmessage = ({ data }: MessageEvent<AnalysisEvent>) => {
-          if (instance !== worker.current) return;
-          if ("progress" in data) {
-            report(data.stage, data.progress);
-            return;
-          }
-          instance.terminate();
-          worker.current = null;
-          if ("error" in data) {
-            setJob(undefined);
-            setMessage(prefix + data.error);
-            return;
-          }
-          const analysis = {
-            ...config,
-            mode,
-            elapsedMs: performance.now() - start,
-            timings: data.timings,
-          };
-          if (data.cache) matching.set(data.evidence, data.cache);
-          if (mix) {
-            setClip({
-              samples,
-              url: URL.createObjectURL(monoWav(samples)),
-              title: "Test mix · " + mix.sample.title,
-              format: "audio/wav",
-              mix: { sample: mix.sample, original: mix.original, settings: mix.settings },
-            });
-          }
-          setSession((previous) =>
-            addPrediction(mix ? createSession(mix.turns) : previous, data, { analysis })
-          );
-          const detected = new Set(data.turns.map((t) => t.speaker)).size;
-          if (data.warning) errors.push(prefix + data.warning);
-          if (config.speakers && detected !== config.speakers)
-            errors.push(
-              prefix +
-                "Detected " +
-                detected +
-                " speaker labels. There wasn’t enough separate speech for " +
-                config.speakers +
-                "."
-            );
-          resetPlayback();
-          setExpanded(!mix);
-          if (mix) labFocus.current = true;
-          setLab(mix ? "compare" : null);
-          setStep(0);
-          if (index + 1 < modes.length) startRun(index + 1);
-          else {
-            setMessage(errors.join(" "));
-            setJob(undefined);
-          }
-        };
-        const copy = samples.slice();
-        instance.postMessage({ samples: copy, ...config, mode } satisfies AnalysisRequest, [
-          copy.buffer,
-        ]);
-      } catch {
-        fail();
-      }
+    // A comparison sends Fast and Accurate results from the same worker.
+    // Transfer the recording once, and keep Cancel active between modes.
+    let index = 0;
+    let start = performance.now();
+    const prefix = () => (compare ? (index === 0 ? "Fast (1/2) · " : "Accurate (2/2) · ") : "");
+    function report(stage: string, progress: number) {
+      setJob({
+        stage: prefix() + stage,
+        progress: Math.floor((100 * index + progress) / modes.length),
+      });
     }
-    startRun(0);
+    report("Starting analysis", 0);
+    try {
+      const instance = new Worker(new URL("../lib/browser/analysis.worker.ts", import.meta.url), {
+        type: "module",
+      });
+      worker.current = instance;
+      instance.onerror = instance.onmessageerror = () => {
+        if (instance === worker.current) fail();
+      };
+      instance.onmessage = ({ data }: MessageEvent<AnalysisEvent>) => {
+        if (instance !== worker.current) return;
+        if ("progress" in data) {
+          report(data.stage, data.progress);
+          return;
+        }
+        if ("error" in data) {
+          cancel();
+          setMessage(prefix() + data.error);
+          return;
+        }
+        const finished = performance.now();
+        const analysis = {
+          ...config,
+          mode: modes[index],
+          elapsedMs: finished - start,
+          timings: data.timings,
+        };
+        if (data.cache) matching.set(data.evidence, data.cache);
+        if (mix) {
+          setClip({
+            samples,
+            url: URL.createObjectURL(monoWav(samples)),
+            title: "Test mix · " + mix.sample.title,
+            format: "audio/wav",
+            mix: { sample: mix.sample, original: mix.original, settings: mix.settings },
+          });
+        }
+        setSession((previous) =>
+          addPrediction(mix ? createSession(mix.turns) : previous, data, { analysis })
+        );
+        const detected = new Set(data.turns.map((t) => t.speaker)).size;
+        if (data.warning) errors.push(prefix() + data.warning);
+        if (config.speakers && detected !== config.speakers)
+          errors.push(
+            prefix() +
+              "Detected " +
+              detected +
+              " speaker labels. There wasn’t enough separate speech for " +
+              config.speakers +
+              "."
+          );
+        resetPlayback();
+        setExpanded(!mix);
+        if (mix) labFocus.current = true;
+        setLab(mix ? "compare" : null);
+        setStep(0);
+        if (++index < modes.length) {
+          start = finished;
+        } else {
+          cancel();
+          setMessage(errors.join(" "));
+        }
+      };
+      const copy = samples.slice();
+      instance.postMessage({ samples: copy, ...config, compare } satisfies AnalysisRequest, [
+        copy.buffer,
+      ]);
+    } catch {
+      fail();
+    }
   }
 
   const select = useCallback(
@@ -241,14 +241,18 @@ export default function Studio() {
     },
     [clearPassage]
   );
-  function edit(run: Run, action?: "undo" | "redo") {
+  const edit = useCallback((run: Run, action?: "undo" | "redo") => {
     setSession((previous) => ({
       ...previous,
       runs: previous.runs.map((item) =>
         item.id === run.id ? reviewEdit(item, run, action) : item
       ),
     }));
-  }
+  }, []);
+  const setReference = useCallback((reference: Session["reference"]) => {
+    setSession((previous) => ({ ...previous, reference }));
+  }, []);
+  const collapse = useCallback(() => setExpanded(false), []);
   const explore = useCallback(
     async (next: number, at?: number, forLab?: LabTab) => {
       if (!clip || !current || busy) return;
@@ -285,9 +289,10 @@ export default function Studio() {
       }
       setLab(forLab ?? null);
       setStep(next);
+      if (!forLab && !expanded) focusOnOpen.current = true;
       setExpanded(!forLab);
     },
-    [audio, busy, current, clip, seek, select, session]
+    [audio, busy, current, clip, seek, select, session, expanded]
   );
 
   // Loading a saved prediction can span several paints. Move focus only
@@ -364,6 +369,7 @@ export default function Studio() {
         accept(event.dataTransfer.files[0]);
       }}
     >
+      <link rel="preload" href="/before-sunrise.mp3" as="fetch" crossOrigin="anonymous" />
       {dragging && (
         <div className="drop-hint">
           <Upload />
@@ -391,6 +397,7 @@ export default function Studio() {
             <CircleHelp size={19} />
             <span>How it works</span>
           </button>
+          <Shortcuts disabled={recording} />
         </div>
       </header>
       <div className="wrap content">
@@ -421,11 +428,15 @@ export default function Studio() {
               />
               <button
                 className="action primary"
+                aria-label="Upload audio or video"
+                title="Upload audio or video · Choose up to 10 minutes"
                 disabled={busy}
                 onClick={() => input.current?.click()}
               >
                 <Upload size={20} />
-                Upload audio or video
+                <span>
+                  Upload<span className="upload-kind"> audio or video</span>
+                </span>
               </button>
               <input
                 hidden
@@ -439,7 +450,6 @@ export default function Studio() {
                 }}
               />
             </div>
-            <small>Up to 10 min · 100 MiB per link · Select excerpts from longer files</small>
           </div>
         </div>
         {source && (
@@ -525,7 +535,7 @@ export default function Studio() {
             </p>
           )
         )}
-        <div hidden={busy}>
+        <div className="analysis-content" hidden={busy}>
           {current && clip && (
             <>
               {lab && !busy && (
@@ -568,15 +578,15 @@ export default function Studio() {
                   clip={clip}
                   run={current}
                   runs={session.runs}
-                  index={selected}
-                  time={time}
+                  index={expanded ? selected : 0}
+                  time={expanded ? time : 0}
                   play={play}
                   seek={seekPaused}
                   select={select}
                   edit={edit}
                   step={step}
                   expanded={expanded}
-                  collapse={() => setExpanded(false)}
+                  collapse={collapse}
                   explore={explore}
                 />
               </div>
@@ -593,7 +603,7 @@ export default function Studio() {
                 jump={jump}
                 explain={explain}
                 select={select}
-                setReference={(reference) => setSession((previous) => ({ ...previous, reference }))}
+                setReference={setReference}
                 edit={edit}
               />
             </>

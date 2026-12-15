@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, Check, ChevronLeft, ChevronRight, MoveHorizontal, Tags } from "lucide-react";
-import { timestamp, wavePeaks } from "@/lib/browser/audio";
+import { wavePeaks } from "@/lib/browser/audio";
 import type { Run } from "@/lib/browser/demo";
 import { windowBands, type Evidence, type evidenceAt } from "@/lib/browser/evidence";
 import { RATE, STRIDE, type Turn } from "@/lib/browser/turns";
 import { color, SpeakerMark } from "./speaker-mark";
+import { clock } from "./passage-clock";
 import { SpeakerEditor } from "./results";
 
 type StepProps = {
@@ -13,11 +14,6 @@ type StepProps = {
   offset: number;
   time: number;
 };
-
-export function clock(seconds: number) {
-  const ticks = Math.round(seconds * 100);
-  return timestamp(ticks / 100) + "." + String(ticks % 100).padStart(2, "0");
-}
 
 type DetectProps = StepProps & { seek: (time: number) => void; samples: Float32Array };
 const states = ["Silence", "Speech", "Overlap"];
@@ -222,7 +218,7 @@ export function AssignLabels({
   const [editing, setEditing] = useState<number>();
   const turn = turns[index];
   const { speaker } = turn;
-  const labelId=run.turns[run.order?.indexOf(index) ?? index]?.speaker ?? speaker;
+  const labelId = run.turns[run.order?.indexOf(index) ?? index]?.speaker ?? speaker;
   const { votes, required, accepted, bridged, windows, first } = data;
   const retained = turn.start <= time && time < turn.end;
   const unique = turns.filter(

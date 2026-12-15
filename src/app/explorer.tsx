@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import {
   ArrowRight,
   ChevronDown,
@@ -15,15 +15,15 @@ import {
 } from "lucide-react";
 import { runName, type Run } from "@/lib/browser/demo";
 import { edited } from "@/lib/browser/passages";
-import { evidenceAt } from "@/lib/browser/evidence";
 import { SpeakerMark } from "./speaker-mark";
-import { CompareVoices, GroupPassages } from "./voice-steps";
-import { AssignLabels, DetectSpeech, clock } from "./window-steps";
-import { SampleGuide } from "./sample-guide";
+import { lazyTool } from "./lazy-tool";
+import { clock } from "./passage-clock";
 import type { Clip } from "./player";
 import "./explorer.css";
 
-type Props = {
+const Explanation = lazyTool(() => import("./explanation").then((m) => m.Explanation));
+
+export type ExplorerProps = {
   clip: Clip;
   time: number;
   run: Run;
@@ -48,7 +48,7 @@ const steps = [
 
 const question = "Why did this passage get this speaker label?";
 
-export function Explorer({
+export const Explorer = memo(function Explorer({
   clip,
   run,
   runs,
@@ -62,7 +62,7 @@ export function Explorer({
   edit,
   select,
   time,
-}: Props) {
+}: ExplorerProps) {
   const { original: turns, evidence } = run;
   const offset = clip.offset ?? 0;
   const open = expanded && !!evidence;
@@ -70,11 +70,18 @@ export function Explorer({
   const display = run.turns[run.order?.indexOf(index) ?? index];
   const sample = clip.sample;
   const [returnTo, setReturnTo] = useState<{ run: Run; from: number; to: number }>();
-  const previous = turns
-    .slice(0, index)
-    .map((t) => t.speaker)
-    .lastIndexOf(turn?.speaker);
-  const other = returnTo?.run === run && returnTo.to === index ? returnTo.from : previous;
+  let other = -1;
+  if (open && turn) {
+    if (returnTo?.run === run && returnTo.to === index) other = returnTo.from;
+    else {
+      for (let i = index - 1; i >= 0; i--) {
+        if (turns[i].speaker === turn.speaker) {
+          other = i;
+          break;
+        }
+      }
+    }
+  }
   const stateLabel = run.guide
     ? "Saved prediction · Accurate"
     : !evidence
@@ -86,10 +93,6 @@ export function Explorer({
   const guideStep = sample?.id === "roundtable" ? 2 : 0;
   const guideTime = sample?.id === "roundtable" ? 17.32 : 6.8;
   const seekGuide = () => explore(guideStep, guideTime);
-  const props = evidence
-    ? { turns, evidence, index, time, offset, play, samples: clip.samples }
-    : undefined;
-  const data = open ? evidenceAt(evidence, turns, index, time) : undefined;
   if (!turn) return null;
   return (
     <section className={"sheet explorer" + (open ? " opened" : "")} aria-label="Under the hood">
@@ -220,22 +223,17 @@ export function Explorer({
           </button>
         ))}
       </div>
-      {open && data && props && (
-        <div className="hood-body" key={step + ":" + run.id}>
-          {step === 0 && <DetectSpeech {...props} seek={seek} data={data} />}
-          {step === 1 && <CompareVoices {...props} />}
-          {step === 2 && <GroupPassages {...props} />}
-          {step === 3 && <AssignLabels {...props} data={data} run={run} edit={edit} />}
-        </div>
-      )}
-      {open && sample && quick && (
-        <SampleGuide
-          sample={sample}
+      {open && (
+        <Explanation
+          clip={clip}
           run={run}
+          step={step}
+          index={index}
           time={time}
           play={play}
           seek={seek}
-          start={seekGuide}
+          edit={edit}
+          startGuide={quick ? seekGuide : undefined}
         />
       )}
       {(open || quick) && (
@@ -268,4 +266,4 @@ export function Explorer({
       )}
     </section>
   );
-}
+});
